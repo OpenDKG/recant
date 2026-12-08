@@ -38,6 +38,35 @@ test('local register is append-only and deduplicates', async () => {
 	}
 });
 
+test('an id collision keeps the strongest observation, in either write order', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const shared = {
+			subject: '10.5555/collide',
+			kind: 'retraction',
+			date: '2024-01-01',
+			evidenceUrl: 'https://example.com/notice',
+			issuerId: 'issuer:shared',
+		};
+		const community = createNotice({ ...shared, issuerKind: 'community', recordedAt: '2024-01-01T00:00:00.000Z' });
+		const publisher = createNotice({ ...shared, issuerKind: 'publisher', recordedAt: '2024-01-02T00:00:00.000Z' });
+		assert.equal(community.id, publisher.id);
+
+		const first = new LocalRegister(join(dir, 'a.jsonl'));
+		assert.equal((await first.record(community)).status, 'recorded');
+		assert.equal((await first.record(publisher)).status, 'replaced');
+		assert.equal((await first.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+		assert.equal((await new LocalRegister(join(dir, 'a.jsonl')).lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+
+		const second = new LocalRegister(join(dir, 'b.jsonl'));
+		assert.equal((await second.record(publisher)).status, 'recorded');
+		assert.equal((await second.record(community)).status, 'duplicate');
+		assert.equal((await second.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('a v0.1.0 store is rejected with a delete-and-re-import message', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
 	try {

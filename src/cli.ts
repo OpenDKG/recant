@@ -121,13 +121,17 @@ async function main(argv: string[]): Promise<number> {
 			...(values.by ? { recordedBy: values.by } : {}),
 		});
 		let recorded = 0;
+		let replaced = 0;
 		let duplicates = 0;
 		if (!values['dry-run']) {
 			const register = registerFromEnv();
 			for (const notice of report.notices) {
 				const r = await register.record(notice);
 				if (r.status === 'duplicate') duplicates++;
-				else recorded++;
+				else {
+					recorded++;
+					if (r.status === 'replaced') replaced++;
+				}
 			}
 		}
 		console.log(
@@ -135,6 +139,7 @@ async function main(argv: string[]): Promise<number> {
 				{
 					parsed: report.notices.length,
 					recorded,
+					replaced,
 					duplicates,
 					skipped: report.skipped.length,
 					firstSkipped: report.skipped.slice(0, 10),

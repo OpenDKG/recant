@@ -3,10 +3,20 @@ import { dirname } from 'node:path';
 import { DkgClient, DkgError, type ShareOutcome } from './dkg.js';
 import { bindingsToNotices, lookupSparql, noticeToQuads } from './rdf.js';
 import type { Notice } from './types.js';
+import { ISSUER_WEIGHT } from './verdict.js';
+
+/** Higher is stronger: a stronger observation wins an id collision. */
+function observationRank(n: Notice): number {
+	return ISSUER_WEIGHT[n.issuer.kind] ?? 0;
+}
+
+function stronger(a: Notice, b: Notice): boolean {
+	return observationRank(a) > observationRank(b);
+}
 
 export interface RecordResult {
 	id: string;
-	status: 'recorded' | 'duplicate' | 'pending';
+	status: 'recorded' | 'replaced' | 'duplicate' | 'pending';
 	detail?: string;
 }
 
@@ -74,7 +84,10 @@ export class LocalRegister implements Register {
 		for (const line of lines.slice(first)) {
 			try {
 				const n = JSON.parse(line) as Notice;
-				if (n && typeof n.id === 'string' && !map.has(n.id)) map.set(n.id, n);
+				if (!n || typeof n.id !== 'string') continue;
+				const existing = map.get(n.id);
+				// A damaged or weaker duplicate must not overwrite the stronger observation.
+				if (!existing || stronger(n, existing)) map.set(n.id, n);
 			} catch {
 				// skip a damaged line rather than refuse the whole register
 			}
@@ -85,7 +98,16 @@ export class LocalRegister implements Register {
 
 	async record(notice: Notice): Promise<RecordResult> {
 		const map = await this.load();
-		if (map.has(notice.id)) return { id: notice.id, status: 'duplicate' };
+		const existing = map.get(notice.id);
+		if (existing) {
+			if (!stronger(notice, existing)) {
+				return { id: notice.id, status: 'duplicate', detail: 'kept the stronger observation already on file' };
+			}
+			await mkdir(dirname(this.path), { recursive: true });
+			await appendFile(this.path, `${JSON.stringify(notice)}\n`, 'utf8');
+			map.set(notice.id, notice);
+			return { id: notice.id, status: 'replaced', detail: 'kept the stronger incoming observation' };
+		}
 		await mkdir(dirname(this.path), { recursive: true });
 		const prefix = this.headerNeeded ? `${STORE_HEADER}\n` : '';
 		await appendFile(this.path, `${prefix}${JSON.stringify(notice)}\n`, 'utf8');
