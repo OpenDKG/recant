@@ -71,7 +71,12 @@ export function importRetractionWatch(csvText: string, options: { limit?: number
 		if (options.limit !== undefined && notices.length >= options.limit) return;
 		const record = index + 1;
 		const r = normaliseKeys(raw);
-		const nature = (present(r.retractionnature) ?? 'retraction').toLowerCase();
+		const rawNature = present(r.retractionnature);
+		if (!rawNature) {
+			skipped.push({ record, reason: 'no RetractionNature' });
+			return;
+		}
+		const nature = rawNature.toLowerCase();
 		const kind = NATURE_TO_KIND[nature];
 		if (!kind) {
 			skipped.push({ record, reason: `unknown RetractionNature "${nature}"` });

@@ -41,6 +41,17 @@ test('imports the sample and explains every skipped row', async () => {
 	assert.match(report.skipped[1]!.reason, /RetractionDate/);
 });
 
+test('a row with no RetractionNature is quarantined, never guessed as a retraction', () => {
+	const csv = [
+		'Record ID,OriginalPaperDOI,RetractionDate,RetractionNature,RetractionDOI',
+		'1,10.5555/orig.0001,3/14/2021,,10.5555/retract.0001',
+	].join('\n');
+	const report = importRetractionWatch(csv);
+	assert.equal(report.notices.length, 0);
+	assert.equal(report.skipped.length, 1);
+	assert.match(report.skipped[0]!.reason, /RetractionNature/);
+});
+
 test('limit stops early', async () => {
 	const report = importRetractionWatch(await readFile(fixture, 'utf8'), { limit: 1 });
 	assert.equal(report.notices.length, 1);
