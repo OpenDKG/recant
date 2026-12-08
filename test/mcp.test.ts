@@ -10,6 +10,7 @@ const notice = createNotice({
 	date: '2024-03-01',
 	evidenceUrl: 'https://arxiv.org/abs/2101.01234v3',
 	issuerKind: 'author',
+	issuerId: 'issuer:arxiv-author',
 	recordedAt: '2024-03-02T00:00:00.000Z',
 });
 

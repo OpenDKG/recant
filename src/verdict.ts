@@ -1,9 +1,12 @@
-import type { IssuerKind, Notice, SourceVerdict } from './types.js';
+import type { Corroboration, IssuerKind, Notice, SourceVerdict } from './types.js';
 
 /**
  * How much weight a notice carries depends on who issued it. A retraction
  * notice from the publisher is authoritative; the same claim from an anonymous
  * community reporter is a lead to check, not a fact.
+ *
+ * Untrusted issuers are capped at `caution`; see trust.ts for the scoped
+ * registry that actually grants authority in v0.1.1.
  */
 export const ISSUER_WEIGHT: Record<IssuerKind, number> = {
 	publisher: 1,
@@ -16,6 +19,24 @@ export const ISSUER_WEIGHT: Record<IssuerKind, number> = {
 
 /** Notices at or above this weight are treated as authoritative. */
 export const AUTHORITATIVE = 0.8;
+
+/**
+ * Sources that republish the same underlying records are one source family.
+ * Crossref's retraction data is the Retraction Watch dataset, so an RW-style
+ * and a Crossref-style observation corroborate the event once, not twice.
+ */
+export function independenceGroup(issuerId: string): string {
+	if (issuerId === 'importer:crossref' || issuerId === 'importer:retraction-watch') {
+		return 'retraction-watch';
+	}
+	return issuerId;
+}
+
+export function corroborationOf(notices: readonly Notice[]): Corroboration {
+	const issuers = [...new Set(notices.map((n) => n.issuer.id))].sort();
+	const groups = new Set(notices.map((n) => independenceGroup(n.issuer.id)));
+	return { observations: notices.length, independent: groups.size, issuers };
+}
 
 function chronological(a: Notice, b: Notice): number {
 	if (a.date !== b.date) return a.date < b.date ? -1 : 1;
@@ -38,6 +59,7 @@ export function computeVerdict(subject: string, notices: readonly Notice[]): Sou
 			verdict: 'not-in-register',
 			summary: 'No notices recorded for this source. That is not the same as verified.',
 			notices: [],
+			corroboration: { observations: 0, independent: 0, issuers: [] },
 		};
 	}
 
@@ -69,7 +91,12 @@ export function computeVerdict(subject: string, notices: readonly Notice[]): Sou
 	}
 
 	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
-	const base = { subject, notices: relevant, ...(latestReplacement ? { citeInstead: latestReplacement } : {}) };
+	const base = {
+		subject,
+		notices: relevant,
+		corroboration: corroborationOf(relevant),
+		...(latestReplacement ? { citeInstead: latestReplacement } : {}),
+	};
 	const by = (n: Notice) => n.issuer.name ?? n.issuer.kind;
 
 	if (retracted) {

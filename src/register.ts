@@ -17,12 +17,23 @@ export interface Register {
 }
 
 /**
+ * The local store format changed in v0.1.1 because notice ids now include the
+ * issuer id. Older stores are not migrated: there is no safe way to invent the
+ * issuer of a v0.1.0 row. The file starts with a header line so the version is
+ * explicit, and a pre-v0.1.1 file is rejected with a clear instruction instead
+ * of silently appearing empty.
+ */
+export const STORE_FORMAT_VERSION = 1;
+const STORE_HEADER = JSON.stringify({ recantStoreVersion: STORE_FORMAT_VERSION });
+
+/**
  * Local register in a JSON Lines file. Good for trying Recant offline, for
  * tests, and as a cache in front of the DKG. One notice per line; lines are
  * only ever appended.
  */
 export class LocalRegister implements Register {
 	private cache?: Map<string, Notice>;
+	private headerNeeded = false;
 
 	constructor(private readonly path: string) {}
 
@@ -35,8 +46,32 @@ export class LocalRegister implements Register {
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
 		}
-		for (const line of text.split('\n')) {
-			if (!line.trim()) continue;
+		const lines = text.split('\n').filter((line) => line.trim());
+		let first = 0;
+		if (lines.length > 0) {
+			let header: { recantStoreVersion?: unknown } | undefined;
+			try {
+				header = JSON.parse(lines[0]!) as { recantStoreVersion?: unknown };
+			} catch {
+				header = undefined;
+			}
+			if (typeof header?.recantStoreVersion !== 'number') {
+				throw new Error(
+					`recant store "${this.path}" is a v0.1.0 store (format 0), but notice ids changed in v0.1.1. ` +
+						`Delete the store (or the .recant directory) and re-import your sources.`,
+				);
+			}
+			if (header.recantStoreVersion !== STORE_FORMAT_VERSION) {
+				throw new Error(
+					`recant store "${this.path}" uses format ${header.recantStoreVersion}; this version reads format ` +
+						`${STORE_FORMAT_VERSION}. Delete the store (or the .recant directory) and re-import your sources.`,
+				);
+			}
+			first = 1;
+		} else {
+			this.headerNeeded = true;
+		}
+		for (const line of lines.slice(first)) {
 			try {
 				const n = JSON.parse(line) as Notice;
 				if (n && typeof n.id === 'string' && !map.has(n.id)) map.set(n.id, n);
@@ -52,7 +87,9 @@ export class LocalRegister implements Register {
 		const map = await this.load();
 		if (map.has(notice.id)) return { id: notice.id, status: 'duplicate' };
 		await mkdir(dirname(this.path), { recursive: true });
-		await appendFile(this.path, `${JSON.stringify(notice)}\n`, 'utf8');
+		const prefix = this.headerNeeded ? `${STORE_HEADER}\n` : '';
+		await appendFile(this.path, `${prefix}${JSON.stringify(notice)}\n`, 'utf8');
+		this.headerNeeded = false;
 		map.set(notice.id, notice);
 		return { id: notice.id, status: 'recorded' };
 	}

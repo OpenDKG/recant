@@ -10,6 +10,7 @@ const base: NoticeInput = {
 	date: '2024-01-10',
 	evidenceUrl: 'https://doi.org/10.5555/retraction.1',
 	issuerKind: 'publisher',
+	issuerId: 'issuer:example-press',
 	issuerName: 'Example Press',
 	recordedAt: '2024-02-01T00:00:00.000Z',
 };

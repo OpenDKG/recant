@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { checkSources, formatCheck } from './check.js';
 import { registerFromEnv } from './config.js';
+import { resolveIssuerId } from './identity.js';
 import { importRetractionWatch } from './importers/retraction-watch.js';
 import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
@@ -12,7 +13,7 @@ const HELP = `recant: check sources against a shared register of retractions and
 Usage:
   recant check [--json] <text or identifiers...>   (or pipe text on stdin)
   recant add --subject <id> --kind <kind> --date YYYY-MM-DD --evidence <url>
-             --issuer <issuer-kind> [--issuer-name <name>] [--reason <text>]
+             --issuer <issuer-kind> [--issuer-id <id>] [--issuer-name <name>] [--reason <text>]
              [--rating <rating>] [--replacement <id>] [--by <recorder>]
   recant import retraction-watch <file.csv> [--limit N] [--dry-run]
   recant mcp                                        (MCP server on stdio)
@@ -68,6 +69,7 @@ async function main(argv: string[]): Promise<number> {
 				date: { type: 'string' },
 				evidence: { type: 'string' },
 				issuer: { type: 'string' },
+				'issuer-id': { type: 'string' },
 				'issuer-name': { type: 'string' },
 				reason: { type: 'string' },
 				rating: { type: 'string' },
@@ -86,6 +88,7 @@ async function main(argv: string[]): Promise<number> {
 			date: values.date!,
 			evidenceUrl: values.evidence!,
 			issuerKind: values.issuer!,
+			issuerId: values['issuer-id'] ?? (await resolveIssuerId()),
 			...(values['issuer-name'] ? { issuerName: values['issuer-name'] } : {}),
 			...(values.reason ? { reason: values.reason } : {}),
 			...(values.rating ? { rating: values.rating } : {}),

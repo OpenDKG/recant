@@ -34,8 +34,10 @@ export function noticeToQuads(n: Notice): Quad[] {
 		q(`${NS.schema}datePublished`, literal(n.date)),
 		q(`${NS.prov}wasDerivedFrom`, n.evidenceUrl),
 		q(`${NS.recant}issuerKind`, literal(n.issuer.kind)),
+		q(`${NS.recant}issuerId`, literal(n.issuer.id)),
 		q(`${NS.prov}generatedAtTime`, literal(n.recordedAt)),
 	];
+	if (n.noticeDoi) quads.push(q(`${NS.recant}noticeDoi`, literal(n.noticeDoi)));
 	if (n.issuer.name) quads.push(q(`${NS.schema}publisher`, literal(n.issuer.name)));
 	if (n.reason) quads.push(q(`${NS.schema}description`, literal(n.reason)));
 	if (n.rating) quads.push(q(`${NS.recant}rating`, literal(n.rating)));
@@ -66,7 +68,7 @@ export function lookupSparql(subjects: readonly string[], limit = 1000): string 
 	return `PREFIX schema: <${NS.schema}>
 PREFIX prov: <${NS.prov}>
 PREFIX recant: <${NS.recant}>
-SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerName ?reason ?rating ?replacement ?importSource ?recordedBy ?recordedAt WHERE {
+SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerId ?issuerName ?noticeDoi ?reason ?rating ?replacement ?importSource ?recordedBy ?recordedAt WHERE {
   VALUES ?about { ${values} }
   ?notice a recant:Notice ;
     recant:about ?about ;
@@ -74,8 +76,10 @@ SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerName ?reason ?rat
     schema:datePublished ?date ;
     prov:wasDerivedFrom ?evidence ;
     recant:issuerKind ?issuerKind ;
+    recant:issuerId ?issuerId ;
     prov:generatedAtTime ?recordedAt .
   OPTIONAL { ?notice schema:publisher ?issuerName }
+  OPTIONAL { ?notice recant:noticeDoi ?noticeDoi }
   OPTIONAL { ?notice schema:description ?reason }
   OPTIONAL { ?notice recant:rating ?rating }
   OPTIONAL { ?notice recant:replacement ?replacement }
@@ -131,6 +135,8 @@ export function bindingsToNotices(result: unknown): { notices: Notice[]; rejecte
 		const get = (k: string) => termValue(row[k]);
 		try {
 			const issuerName = get('issuerName');
+			const issuerId = get('issuerId');
+			const noticeDoi = get('noticeDoi');
 			const reason = get('reason');
 			const rating = get('rating');
 			const replacement = get('replacement');
@@ -142,7 +148,9 @@ export function bindingsToNotices(result: unknown): { notices: Notice[]; rejecte
 				date: get('date') ?? '',
 				evidenceUrl: get('evidence') ?? '',
 				issuerKind: get('issuerKind') ?? '',
+				issuerId: issuerId ?? '',
 				recordedAt: get('recordedAt') ?? '',
+				...(noticeDoi ? { noticeDoi } : {}),
 				...(issuerName ? { issuerName } : {}),
 				...(reason ? { reason } : {}),
 				...(rating ? { rating } : {}),

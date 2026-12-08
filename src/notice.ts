@@ -16,7 +16,11 @@ export interface NoticeInput {
 	kind: string;
 	date: string;
 	evidenceUrl: string;
+	/** DOI of the notice itself, when it has one. Defaults to a DOI evidenceUrl. */
+	noticeDoi?: string;
 	issuerKind: string;
+	/** Stable issuer id: importer:<source> or local:<machine-id>. */
+	issuerId: string;
 	issuerName?: string;
 	reason?: string;
 	rating?: string;
@@ -66,16 +70,44 @@ function cleanText(value: string | undefined, max: number): string | undefined {
 }
 
 /**
- * The id is a hash of what makes a notice the same notice: subject, kind, date
- * and evidence. Two people recording the same retraction produce one id, which
- * is how duplicates collapse instead of piling up.
+ * The id is a hash of what makes an observation the same observation: subject,
+ * kind, date, evidence and issuer. Two different issuers recording the same
+ * retraction produce two observations, not a collision, so the authoritative
+ * one cannot be suppressed by whoever writes first.
  */
-export function noticeId(n: Pick<Notice, 'subject' | 'kind' | 'date' | 'evidenceUrl'>): string {
+export function noticeId(n: Pick<Notice, 'subject' | 'kind' | 'date' | 'evidenceUrl' | 'issuer'>): string {
 	const digest = createHash('sha256')
-		.update([n.subject, n.kind, n.date, n.evidenceUrl].join('\n'))
+		.update([n.subject, n.kind, n.date, n.evidenceUrl, n.issuer.id].join('\n'))
 		.digest('hex')
 		.slice(0, 32);
 	return `urn:recant:notice:${digest}`;
+}
+
+/** Issuer ids are stable, printable, and free of whitespace so they can travel in RDF and JSON. */
+export function isValidIssuerId(value: string): boolean {
+	return /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}$/.test(value);
+}
+
+function canonicalDoi(value: string): string | undefined {
+	const id = parseIdentifier(value);
+	return id?.scheme === 'doi' ? id.value : undefined;
+}
+
+/**
+ * The event is the underlying fact, independent of who reported it and where
+ * they read it. Retraction Watch reports a notice with a PubMed evidence URL
+ * and Crossref reports the same notice with a DOI evidence URL; both carry the
+ * notice's own DOI, so they collapse into one event. When there is no notice
+ * DOI, the date is the fallback.
+ *
+ * evidenceUrl is deliberately not part of the event: it is an attribute of the
+ * observation, not of the fact.
+ */
+export function eventKey(
+	n: Pick<Notice, 'subject' | 'kind' | 'date' | 'evidenceUrl'> & { noticeDoi?: string },
+): string {
+	const noticeDoi = n.noticeDoi ?? canonicalDoi(n.evidenceUrl);
+	return [n.subject, n.kind, noticeDoi ?? n.date].join('\n');
 }
 
 export function createNotice(input: NoticeInput, now: () => Date = () => new Date()): Notice {
@@ -88,6 +120,19 @@ export function createNotice(input: NoticeInput, now: () => Date = () => new Dat
 		throw new NoticeValidationError('evidenceUrl must link to the official notice (URL or DOI)');
 	}
 	const issuerKind = oneOf<IssuerKind>(input.issuerKind, ISSUER_KINDS, 'issuerKind');
+	const issuerId = input.issuerId?.trim();
+	if (!issuerId || !isValidIssuerId(issuerId)) {
+		throw new NoticeValidationError(
+			'issuerId must be a stable identifier such as "importer:retraction-watch" or "local:<uuid>"',
+		);
+	}
+	let noticeDoi: string | undefined;
+	if (input.noticeDoi !== undefined) {
+		noticeDoi = canonicalDoi(input.noticeDoi);
+		if (!noticeDoi) throw new NoticeValidationError(`noticeDoi must be a DOI (got "${input.noticeDoi}")`);
+	} else {
+		noticeDoi = canonicalDoi(input.evidenceUrl);
+	}
 
 	let rating: FactCheckRating | undefined;
 	if (kind === 'fact-check') {
@@ -97,11 +142,12 @@ export function createNotice(input: NoticeInput, now: () => Date = () => new Dat
 		throw new NoticeValidationError('rating only applies to fact-check notices');
 	}
 
-	const base = { subject, kind, date, evidenceUrl: evidenceIri };
+	const issuer = { kind: issuerKind, id: issuerId };
+	const base = { subject, kind, date, evidenceUrl: evidenceIri, ...(noticeDoi ? { noticeDoi } : {}) };
 	const notice: Notice = {
-		id: noticeId(base),
+		id: noticeId({ ...base, issuer }),
 		...base,
-		issuer: { kind: issuerKind },
+		issuer,
 		recordedAt: input.recordedAt ?? now().toISOString(),
 	};
 	const issuerName = cleanText(input.issuerName, 200);

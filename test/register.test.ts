@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -15,6 +15,7 @@ const notice = createNotice({
 	date: '2024-01-10',
 	evidenceUrl: 'https://doi.org/10.5555/retraction.1',
 	issuerKind: 'publisher',
+	issuerId: 'issuer:example-press',
 	issuerName: 'Example Press',
 	reason: 'image duplication',
 	recordedAt: '2024-02-01T00:00:00.000Z',
@@ -29,7 +30,20 @@ test('local register is append-only and deduplicates', async () => {
 		assert.equal((await reg.record(notice)).status, 'duplicate');
 		const fresh = new LocalRegister(path);
 		assert.deepEqual(await fresh.lookup(['https://doi.org/10.5555/abc.123']), [notice]);
-		assert.equal((await readFile(path, 'utf8')).trim().split('\n').length, 1);
+		const lines = (await readFile(path, 'utf8')).trim().split('\n');
+		assert.equal(lines.length, 2);
+		assert.deepEqual(JSON.parse(lines[0]!), { recantStoreVersion: 1 });
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('a v0.1.0 store is rejected with a delete-and-re-import message', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const path = join(dir, 'legacy.jsonl');
+		await writeFile(path, `${JSON.stringify(notice)}\n`, 'utf8');
+		await assert.rejects(new LocalRegister(path).lookup([notice.subject]), /delete.*re-import/is);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -93,6 +107,7 @@ function fakeNode() {
 						date: get(id, 'datePublished'),
 						evidence: get(id, 'wasDerivedFrom'),
 						issuerKind: get(id, '#issuerKind'),
+						issuerId: get(id, '#issuerId'),
 						issuerName: get(id, 'publisher'),
 						reason: get(id, 'description'),
 						recordedAt: get(id, 'generatedAtTime'),

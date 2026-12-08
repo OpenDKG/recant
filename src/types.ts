@@ -43,7 +43,7 @@ export interface SourceIdentifier {
 }
 
 export interface Notice {
-	/** Deterministic id: the same notice recorded twice gets the same id. */
+	/** Deterministic id: the same observation recorded twice gets the same id. */
 	id: string;
 	/** Canonical IRI of the source the notice is about. */
 	subject: string;
@@ -52,8 +52,11 @@ export interface Notice {
 	date: string;
 	/** Where anyone can read the official notice (retraction DOI, publisher page, fact-check article). */
 	evidenceUrl: string;
-	issuer: { kind: IssuerKind; name?: string };
-	/** Short plain-text reason, e.g. "image duplication". */
+	/** DOI of the notice itself, when it has one (Retraction Watch RetractionDOI). */
+	noticeDoi?: string;
+	/** Who issued the notice, and their stable registry id. */
+	issuer: { kind: IssuerKind; id: string; name?: string };
+	/** Short plain-text reason, e.g. "image duplication". Local-only: never sent over MCP. */
 	reason?: string;
 	/** Only for fact-check notices. */
 	rating?: FactCheckRating;
@@ -69,6 +72,20 @@ export interface Notice {
 
 export type Verdict = 'do-not-cite' | 'caution' | 'no-active-notice' | 'not-in-register';
 
+/**
+ * How many source records back a set of notices, and how many of them are
+ * independent. Retraction Watch and Crossref carry the same underlying
+ * retraction data, so they count as one source family.
+ */
+export interface Corroboration {
+	/** Number of observation records. */
+	observations: number;
+	/** Number of independent source families. */
+	independent: number;
+	/** Issuer ids that contributed an observation, sorted. */
+	issuers: string[];
+}
+
 export interface SourceVerdict {
 	subject: string;
 	verdict: Verdict;
@@ -78,4 +95,6 @@ export interface SourceVerdict {
 	citeInstead?: string;
 	/** Every notice considered, oldest first, so the reasoning can be checked. */
 	notices: Notice[];
+	/** How many independent source records agree. */
+	corroboration: Corroboration;
 }
