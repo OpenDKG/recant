@@ -1,0 +1,7 @@
+Record ID,Title,Subject,Institution,Journal,Publisher,Country,Author,URLS,ArticleType,RetractionDate,RetractionDOI,RetractionPubMedID,OriginalPaperDate,OriginalPaperDOI,OriginalPaperPubMedID,RetractionNature,Reason,Paywalled,Notes
+1,"Synthetic paper one, with a comma",(BLS) Biology,Example University,Journal of Examples,Example Press,Australia,A. Author,,Research Article,3/14/2021 0:00,10.5555/retract.0001,0,1/2/2020 0:00,10.5555/ORIG.0001,0,Retraction,+Duplication of Image;+Fabrication of Data;,No,
+2,Synthetic paper two,(HSC) Medicine,Example Hospital,Example Medical Journal,Example Press,Australia,B. Author,,Research Article,7/1/2022 0:00,10.5555/eoc.0002,0,5/5/2021 0:00,10.5555/orig.0002,0,Expression of concern,+Concerns/Issues About Data;,No,
+3,"Synthetic paper three
+with a line break in the title",(PHY) Physics,Example Institute,Example Physics Letters,Example Press,Australia,C. Author,,Research Article,2/2/2023 0:00,unavailable,34567890,3/3/2022 0:00,unavailable,12345678,Correction,+Error in Figure;,No,
+4,Synthetic paper four,(PHY) Physics,Example Institute,Example Physics Letters,Example Press,Australia,D. Author,,Research Article,2/2/2023 0:00,unavailable,0,3/3/2022 0:00,10.5555/orig.0004,0,Retraction,+Plagiarism;,No,
+5,Synthetic paper five,(SOC) Sociology,Example College,Example Review,Example Press,Australia,E. Author,,Research Article,,10.5555/retract.0005,0,3/3/2022 0:00,10.5555/orig.0005,0,Retraction,,No,

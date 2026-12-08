@@ -1,0 +1,179 @@
+# Recant
+
+**A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
+
+> [!NOTE]
+> **Status: Idea / Working Draft, v0.1.0 prototype.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, Retraction Watch importer and MCP server work and are covered by 37 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+
+---
+
+## The problem
+
+Papers get retracted, news stories get corrected, and viral claims get debunked. The original keeps circulating anyway. People still cite retracted papers for years afterwards, and AI agents make this worse: they cite whatever they find or remember, and they have no quick way to ask "has this source been pulled?"
+
+The facts are public but scattered. Publishers post retraction notices, Retraction Watch tracks retractions, fact-checkers publish ratings, and newsrooms append corrections. No single place records what has happened to a source in a form that machines can query and that no single party controls.
+
+## The idea
+
+Recant is an **append-only register of notices** about sources. A notice is a dated, evidenced statement that something happened to a source: it was retracted, corrected, flagged, withdrawn, reinstated, or rated by a fact-checker.
+
+- **Keyed by the source.** DOIs, arXiv ids, PubMed ids and URLs are normalised to a single canonical IRI. `doi:10.1/X`, `https://dx.doi.org/10.1/x` and `10.1/x.` therefore all resolve to the same subject.
+- **Evidence required.** Every notice must link to the official notice: the retraction DOI, the publisher's page, or the fact-check article. Recant records who said what, with a link to it. It does not decide what is true.
+- **Append-only.** Nothing is edited or deleted. A reinstatement is recorded as a new notice that changes the verdict. The full history stays visible.
+- **Deduplicating.** A notice's id is a hash of its subject, kind, date and evidence. Two people recording the same retraction produce one notice, not two.
+- **Weighted by issuer.** A retraction from the publisher means `do-not-cite`. The same claim from an anonymous community reporter means `caution`.
+- **Built for agents.** An MCP server exposes one read-only tool, `check_sources`. An agent passes in its draft answer and gets back a verdict for every source in it.
+
+### Why the DKG
+
+The register is only useful if many independent parties (publishers, fact-checkers, librarians, community curators) can write to it, and none of them can quietly rewrite or remove someone else's record. That is the case for a shared, tamper-evident knowledge graph over a database run by one organisation. On the OriginTrail DKG, each notice becomes a Knowledge Asset in a shared Context Graph. Any node in the graph can query it, and the provenance of each notice can be checked.
+
+### Honest limits
+
+- **Cold start is the real risk.** Nobody has to publish to Recant. v0.1 seeds the register from the [Retraction Watch database](https://gitlab.com/crossref/retraction-watch-data), which Crossref makes openly available. That covers scholarly retractions only. News corrections and fact-checks still need someone to bring them in. Check the dataset's current terms before bulk republishing it.
+- **"No notices" does not mean "verified".** The register only knows about problems that someone has recorded. The verdict for an unknown source is `not-in-register`, never `ok`.
+- **Not yet immutable.** v0.1 shares notices to DKG **Shared Working Memory**, which is replicated across peers but has a limited lifetime. Publishing to **Verifiable Memory** (the on-chain, permanent layer) is the first roadmap item.
+- **Who may write.** Any node in the Context Graph can record a notice. Low weighting for community notices limits the damage from bad-faith reports but doesn't prevent them. Signed issuer attestations and a curator allowlist are on the roadmap.
+
+## How it fits with other OpenDKG work
+
+[Source-Watch](https://github.com/OpenDKG/Source-Watch) watches the pages you cite and tells you when their wording drifts or they disappear. Recant answers a different question: **has the source been formally retracted, corrected or debunked?** The two are complementary, and Source-Watch could call Recant's `check_sources` while it scans.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Writers
+    RW["Retraction Watch CSV<br/>(importer)"]
+    P["Publisher / journal / fact-checker<br/>(recant add)"]
+    C["Community curator<br/>(recant add, low weight)"]
+  end
+  subgraph Recant
+    N["Notice<br/>validate · canonical IRI · hash id"]
+    REG{{"Register<br/>append-only"}}
+    V["Verdict engine<br/>replay notices oldest first"]
+  end
+  subgraph Backends
+    L[("Local JSONL file")]
+    D[("OriginTrail DKG V10<br/>Context Graph")]
+  end
+  A["AI agent<br/>(MCP: check_sources)"]
+  RW --> N
+  P --> N
+  C --> N
+  N --> REG
+  REG --> L
+  REG --> D
+  A -->|"draft answer"| V
+  V -->|"lookup by IRI"| REG
+  V -->|"do-not-cite / caution / ..."| A
+```
+
+Verdicts:
+
+| Verdict | Meaning |
+| --- | --- |
+| `do-not-cite` | Retracted or withdrawn, per an authoritative issuer (publisher, journal, author, registry import). |
+| `caution` | Expression of concern, correction, a fact-check rated false or misleading, or a retraction reported only by the community. If a corrected version is known, `citeInstead` points to it. |
+| `no-active-notice` | There were notices, but none is in effect now (for example the source was reinstated, or a later fact-check rated it true). |
+| `not-in-register` | Nothing recorded. This is not a clean bill of health. |
+
+## Quick start
+
+Requires Node.js 22 or later.
+
+```bash
+git clone https://github.com/OpenDKG/recant.git
+cd recant
+npm install
+npm test                      # builds, then runs the test suite
+
+# Seed a local register from the sample (or the full Retraction Watch CSV)
+node dist/src/cli.js import retraction-watch test/fixtures/retraction-watch-sample.csv
+
+# Record a notice by hand
+node dist/src/cli.js add --subject https://example.com/viral-claim --kind fact-check \
+  --rating false --date 2026-11-30 --evidence https://example.org/factcheck/123 \
+  --issuer fact-checker --issuer-name "Example Fact Check"
+
+# Check a draft answer (exit code 1 if anything is do-not-cite)
+echo "As shown in doi:10.5555/orig.0001 and https://example.com/viral-claim" \
+  | node dist/src/cli.js check
+```
+
+Output:
+
+```
+[DO NOT CITE] doi:10.5555/orig.0001
+    Retracted on 2021-03-14 per Retraction Watch database (via Crossref) (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
+[CAUTION] url:https://example.com/viral-claim
+    Rated "false" by Example Fact Check on 2026-11-30.
+```
+
+### Use it from an AI agent (MCP)
+
+```json
+{
+  "mcpServers": {
+    "recant": {
+      "command": "node",
+      "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
+      "env": { "RECANT_STORE": "/path/to/notices.jsonl" }
+    }
+  }
+}
+```
+
+The server offers one read-only tool, `check_sources`, which takes `text` (a draft or reference list) or `identifiers`. Agents cannot write notices through MCP in v0.1. That's deliberate: an agent that could both write and read the register could mark sources it dislikes as retracted.
+
+### Use the DKG backend
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RECANT_BACKEND` | `local` | `local` or `dkg` |
+| `RECANT_STORE` | `.recant/notices.jsonl` | Local register file |
+| `DKG_URL` | `http://127.0.0.1:9200` | DKG V10 node |
+| `DKG_TOKEN` | — | Agent-scoped bearer token (never the node-admin token) |
+| `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |
+| `DKG_AGENT_ADDRESS` | — | Optional agent address |
+
+Each notice becomes one Knowledge Asset named `recant-notice-<hash>`. It is written to Working Memory, sealed, then shared to Shared Working Memory. Lookups are SPARQL queries over Shared Working Memory. The RDF mapping uses schema.org and PROV-O plus a small provisional vocabulary. See [docs/design.md](docs/design.md).
+
+## Library
+
+```ts
+import { checkSources, LocalRegister, createNotice } from '@opendkg/recant';
+
+const register = new LocalRegister('.recant/notices.jsonl');
+const result = await checkSources(register, { text: draftAnswer });
+for (const r of result.results) console.log(r.verdict, r.input.value, r.summary);
+```
+
+## Project layout
+
+```
+src/
+  types.ts            data model
+  identifiers.ts      DOI / arXiv / PMID / URL parsing and canonical IRIs
+  notice.ts           validation and deterministic notice ids
+  verdict.ts          verdict engine
+  rdf.ts              notice <-> RDF quads, injection-safe SPARQL
+  dkg.ts              minimal DKG V10 HTTP client
+  register.ts         LocalRegister (JSONL) and DkgRegister
+  check.ts            scan text, look up, format
+  mcp.ts              stdio MCP server (read-only)
+  cli.ts              recant CLI
+  importers/          CSV parser and Retraction Watch importer
+docs/
+  brief.md            OpenDKG project brief
+  design.md           data model, RDF mapping, trust model
+  roadmap.md          what's next
+```
+
+## Contributing
+
+Contributions follow the OpenDKG organisation defaults in [OpenDKG/.github](https://github.com/OpenDKG/.github): the Contributor Agreement, DCO sign-off (`git commit -s`), and pull requests reviewed by a maintainer. Please open an issue before starting large changes.
+
+## License
+
+[Apache-2.0](LICENSE). See [NOTICE](NOTICE).

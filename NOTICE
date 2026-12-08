@@ -1,0 +1,11 @@
+Recant
+Copyright 2026 The Recant contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Data imported with this software (for example the Retraction Watch database
+distributed by Crossref) is not part of this repository and remains subject to
+its own terms. Check those terms before republishing imported data.
+
+The files in test/fixtures/ are synthetic examples that use the 10.5555 test
+DOI prefix. They do not describe real publications.

@@ -1,0 +1,121 @@
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { DkgClient, DkgError, type ShareOutcome } from './dkg.js';
+import { bindingsToNotices, lookupSparql, noticeToQuads } from './rdf.js';
+import type { Notice } from './types.js';
+
+export interface RecordResult {
+	id: string;
+	status: 'recorded' | 'duplicate' | 'pending';
+	detail?: string;
+}
+
+/** Where notices live. Both backends are append-only: there is no update or delete. */
+export interface Register {
+	record(notice: Notice): Promise<RecordResult>;
+	lookup(subjects: readonly string[]): Promise<Notice[]>;
+}
+
+/**
+ * Local register in a JSON Lines file. Good for trying Recant offline, for
+ * tests, and as a cache in front of the DKG. One notice per line; lines are
+ * only ever appended.
+ */
+export class LocalRegister implements Register {
+	private cache?: Map<string, Notice>;
+
+	constructor(private readonly path: string) {}
+
+	private async load(): Promise<Map<string, Notice>> {
+		if (this.cache) return this.cache;
+		const map = new Map<string, Notice>();
+		let text = '';
+		try {
+			text = await readFile(this.path, 'utf8');
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+		}
+		for (const line of text.split('\n')) {
+			if (!line.trim()) continue;
+			try {
+				const n = JSON.parse(line) as Notice;
+				if (n && typeof n.id === 'string' && !map.has(n.id)) map.set(n.id, n);
+			} catch {
+				// skip a damaged line rather than refuse the whole register
+			}
+		}
+		this.cache = map;
+		return map;
+	}
+
+	async record(notice: Notice): Promise<RecordResult> {
+		const map = await this.load();
+		if (map.has(notice.id)) return { id: notice.id, status: 'duplicate' };
+		await mkdir(dirname(this.path), { recursive: true });
+		await appendFile(this.path, `${JSON.stringify(notice)}\n`, 'utf8');
+		map.set(notice.id, notice);
+		return { id: notice.id, status: 'recorded' };
+	}
+
+	async lookup(subjects: readonly string[]): Promise<Notice[]> {
+		const wanted = new Set(subjects);
+		return [...(await this.load()).values()].filter((n) => wanted.has(n.subject));
+	}
+
+	async size(): Promise<number> {
+		return (await this.load()).size;
+	}
+}
+
+export function kaName(notice: Notice): string {
+	return `recant-notice-${notice.id.split(':').pop()}`;
+}
+
+/**
+ * Register backed by an OriginTrail DKG V10 Context Graph. Each notice becomes
+ * one Knowledge Asset: written to Working Memory, sealed, then shared to Shared
+ * Working Memory so other nodes in the Context Graph can query it.
+ *
+ * Not yet done (see docs/roadmap.md): publishing to Verifiable Memory, which is
+ * the on-chain, permanent layer. Shared Working Memory is replicated between
+ * peers but TTL-bounded, so it is not yet the immutable record Recant is aiming for.
+ */
+export class DkgRegister implements Register {
+	constructor(
+		private readonly client: DkgClient,
+		private readonly options: { lookupLimit?: number } = {},
+	) {}
+
+	async record(notice: Notice): Promise<RecordResult> {
+		const name = kaName(notice);
+		try {
+			await this.client.createAsset(name);
+		} catch (error) {
+			if (error instanceof DkgError && error.status === 409) {
+				return { id: notice.id, status: 'duplicate', detail: `Knowledge Asset ${name} already exists` };
+			}
+			throw error;
+		}
+		await this.client.write(name, noticeToQuads(notice));
+		await this.client.finalize(name);
+		const outcome: ShareOutcome = await this.client.share(name);
+		if (outcome.status === 'shared') return { id: notice.id, status: 'recorded' };
+		return {
+			id: notice.id,
+			status: 'pending',
+			detail: outcome.jobId ? `share job ${outcome.jobId}` : 'share accepted, waiting on recovery job',
+		};
+	}
+
+	async lookup(subjects: readonly string[]): Promise<Notice[]> {
+		if (subjects.length === 0) return [];
+		const out = new Map<string, Notice>();
+		// Keep each query small; VALUES lists with thousands of IRIs are slow on most stores.
+		for (let i = 0; i < subjects.length; i += 50) {
+			const batch = subjects.slice(i, i + 50);
+			const result = await this.client.query(lookupSparql(batch, this.options.lookupLimit ?? 1000));
+			for (const n of bindingsToNotices(result).notices) out.set(n.id, n);
+		}
+		return [...out.values()];
+	}
+}

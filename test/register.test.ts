@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { checkSources, formatCheck } from '../src/check.js';
+import { DkgClient } from '../src/dkg.js';
+import { createNotice } from '../src/notice.js';
+import { noticeToQuads, type Quad } from '../src/rdf.js';
+import { DkgRegister, kaName, LocalRegister } from '../src/register.js';
+
+const notice = createNotice({
+	subject: '10.5555/abc.123',
+	kind: 'retraction',
+	date: '2024-01-10',
+	evidenceUrl: 'https://doi.org/10.5555/retraction.1',
+	issuerKind: 'publisher',
+	issuerName: 'Example Press',
+	reason: 'image duplication',
+	recordedAt: '2024-02-01T00:00:00.000Z',
+});
+
+test('local register is append-only and deduplicates', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const path = join(dir, 'nested', 'notices.jsonl');
+		const reg = new LocalRegister(path);
+		assert.equal((await reg.record(notice)).status, 'recorded');
+		assert.equal((await reg.record(notice)).status, 'duplicate');
+		const fresh = new LocalRegister(path);
+		assert.deepEqual(await fresh.lookup(['https://doi.org/10.5555/abc.123']), [notice]);
+		assert.equal((await readFile(path, 'utf8')).trim().split('\n').length, 1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('checkSources over a draft answer ranks the retracted source first', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const reg = new LocalRegister(join(dir, 'n.jsonl'));
+		await reg.record(notice);
+		const result = await checkSources(reg, {
+			text: 'Smith et al. (https://example.com/blog) built on doi:10.5555/ABC.123.',
+			identifiers: ['not a source'],
+		});
+		assert.equal(result.checked, 2);
+		assert.deepEqual(result.unrecognised, ['not a source']);
+		const text = formatCheck(result);
+		assert.match(text, /^\[DO NOT CITE\] doi:10\.5555\/abc\.123/);
+		assert.match(text, /\[no notices\] url:https:\/\/example\.com\/blog/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+/** Fake DKG V10 node: just enough of the routes to exercise the register. */
+function fakeNode() {
+	const calls: { method: string; path: string; body: any; auth: string | null }[] = [];
+	const assets = new Map<string, Quad[]>();
+	const shared: Quad[] = [];
+	const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+		const u = new URL(String(url));
+		const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+		const auth = new Headers(init?.headers).get('authorization');
+		calls.push({ method: init?.method ?? 'GET', path: u.pathname, body, auth });
+		const json = (status: number, payload: unknown) => new Response(JSON.stringify(payload), { status });
+		const m = /^\/api\/knowledge-assets\/([^/]+)\/(wm\/write|wm\/finalize|swm\/share)$/.exec(u.pathname);
+		if (u.pathname === '/api/knowledge-assets') {
+			if (assets.has(body.name)) return json(409, { error: 'exists' });
+			assets.set(body.name, []);
+			return json(200, { name: body.name });
+		}
+		if (m) {
+			const name = decodeURIComponent(m[1]!);
+			if (m[2] === 'wm/write') assets.get(name)!.push(...body.quads);
+			if (m[2] === 'swm/share') {
+				shared.push(...assets.get(name)!);
+				return json(200, { swmShared: true });
+			}
+			return json(200, {});
+		}
+		if (u.pathname === '/api/query') {
+			// Answer like a store would: one row per notice in shared memory.
+			const ids = [...new Set(shared.map((q) => q.subject))];
+			const get = (id: string, p: string) => shared.find((q) => q.subject === id && q.predicate.endsWith(p))?.object;
+			return json(200, {
+				result: {
+					bindings: ids.map((id) => ({
+						notice: id,
+						about: get(id, '#about'),
+						kind: get(id, '#kind'),
+						date: get(id, 'datePublished'),
+						evidence: get(id, 'wasDerivedFrom'),
+						issuerKind: get(id, '#issuerKind'),
+						issuerName: get(id, 'publisher'),
+						reason: get(id, 'description'),
+						recordedAt: get(id, 'generatedAtTime'),
+					})),
+				},
+			});
+		}
+		return json(404, { error: 'not found' });
+	}) as typeof fetch;
+	return { calls, fetchImpl };
+}
+
+test('DKG register: create, write, seal, share, then read back through SPARQL', async () => {
+	const node = fakeNode();
+	const reg = new DkgRegister(
+		new DkgClient({ baseUrl: 'http://127.0.0.1:9200/', token: 't0k', contextGraphId: 'recant-test', fetchImpl: node.fetchImpl }),
+	);
+	assert.deepEqual(await reg.record(notice), { id: notice.id, status: 'recorded' });
+	assert.deepEqual(
+		node.calls.map((c) => c.path),
+		[
+			'/api/knowledge-assets',
+			`/api/knowledge-assets/${kaName(notice)}/wm/write`,
+			`/api/knowledge-assets/${kaName(notice)}/wm/finalize`,
+			`/api/knowledge-assets/${kaName(notice)}/swm/share`,
+		],
+	);
+	assert.ok(node.calls.every((c) => c.auth === 'Bearer t0k' && c.body.contextGraphId === 'recant-test'));
+	assert.deepEqual(node.calls[1]!.body.quads, noticeToQuads(notice));
+
+	assert.equal((await reg.record(notice)).status, 'duplicate');
+	assert.deepEqual(await reg.lookup(['https://doi.org/10.5555/abc.123']), [notice]);
+	const query = node.calls.at(-1)!;
+	assert.equal(query.body.view, 'shared-working-memory');
+	assert.match(query.body.sparql, /VALUES \?about/);
+});
+
+test('DKG share 409 with existingJobId is reported as pending, not resent', async () => {
+	const fetchImpl = (async (url: string | URL) => {
+		const path = new URL(String(url)).pathname;
+		if (path.endsWith('/swm/share')) return new Response(JSON.stringify({ existingJobId: 'job-1' }), { status: 409 });
+		return new Response('{}', { status: 200 });
+	}) as typeof fetch;
+	const reg = new DkgRegister(new DkgClient({ baseUrl: 'http://localhost:9200', contextGraphId: 'g', fetchImpl }));
+	const r = await reg.record(notice);
+	assert.equal(r.status, 'pending');
+	assert.match(r.detail ?? '', /job-1/);
+});
+
+test('DKG share 200 without swmShared is an error, not success', async () => {
+	const fetchImpl = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+	const reg = new DkgRegister(new DkgClient({ baseUrl: 'http://localhost:9200', contextGraphId: 'g', fetchImpl }));
+	await assert.rejects(reg.record(notice), /without swmShared/);
+});

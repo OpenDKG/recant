@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "recant": {
+      "command": "node",
+      "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
+      "env": {
+        "RECANT_BACKEND": "local",
+        "RECANT_STORE": "/path/to/recant/.recant/notices.jsonl"
+      }
+    },
+    "recant-dkg": {
+      "command": "node",
+      "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
+      "env": {
+        "RECANT_BACKEND": "dkg",
+        "DKG_URL": "http://127.0.0.1:9200",
+        "DKG_CONTEXT_GRAPH": "recant",
+        "DKG_TOKEN": "replace-with-an-agent-scoped-token"
+      }
+    }
+  }
+}

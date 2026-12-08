@@ -1,0 +1,110 @@
+import type { IssuerKind, Notice, SourceVerdict } from './types.js';
+
+/**
+ * How much weight a notice carries depends on who issued it. A retraction
+ * notice from the publisher is authoritative; the same claim from an anonymous
+ * community reporter is a lead to check, not a fact.
+ */
+export const ISSUER_WEIGHT: Record<IssuerKind, number> = {
+	publisher: 1,
+	journal: 1,
+	author: 1,
+	'registry-import': 0.9,
+	'fact-checker': 0.8,
+	community: 0.3,
+};
+
+/** Notices at or above this weight are treated as authoritative. */
+export const AUTHORITATIVE = 0.8;
+
+function chronological(a: Notice, b: Notice): number {
+	if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+	return a.recordedAt < b.recordedAt ? -1 : a.recordedAt > b.recordedAt ? 1 : 0;
+}
+
+/**
+ * Work out what an agent should do with a source, given every notice recorded
+ * against it. Notices are replayed oldest first, so a reinstatement after a
+ * retraction clears it, and a later retraction after a correction wins.
+ *
+ * "no-active-notice" and "not-in-register" are deliberately not called "safe"
+ * or "verified": the register only knows about problems someone has recorded.
+ */
+export function computeVerdict(subject: string, notices: readonly Notice[]): SourceVerdict {
+	const relevant = notices.filter((n) => n.subject === subject).sort(chronological);
+	if (relevant.length === 0) {
+		return {
+			subject,
+			verdict: 'not-in-register',
+			summary: 'No notices recorded for this source. That is not the same as verified.',
+			notices: [],
+		};
+	}
+
+	let retracted: Notice | undefined;
+	let concern: Notice | undefined;
+	let correction: Notice | undefined;
+	let disputed: Notice | undefined;
+
+	for (const n of relevant) {
+		switch (n.kind) {
+			case 'retraction':
+			case 'withdrawal':
+				retracted = n;
+				break;
+			case 'reinstatement':
+				retracted = undefined;
+				concern = undefined;
+				break;
+			case 'expression-of-concern':
+				concern = n;
+				break;
+			case 'correction':
+				correction = n;
+				break;
+			case 'fact-check':
+				disputed = n.rating === 'false' || n.rating === 'misleading' ? n : undefined;
+				break;
+		}
+	}
+
+	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
+	const base = { subject, notices: relevant, ...(latestReplacement ? { citeInstead: latestReplacement } : {}) };
+	const by = (n: Notice) => n.issuer.name ?? n.issuer.kind;
+
+	if (retracted) {
+		const word = retracted.kind === 'withdrawal' ? 'Withdrawn' : 'Retracted';
+		const reason = retracted.reason ? ` (${retracted.reason})` : '';
+		if (ISSUER_WEIGHT[retracted.issuer.kind] >= AUTHORITATIVE) {
+			return {
+				...base,
+				verdict: 'do-not-cite',
+				summary: `${word} on ${retracted.date} per ${by(retracted)}${reason}. Evidence: ${retracted.evidenceUrl}`,
+			};
+		}
+		return {
+			...base,
+			verdict: 'caution',
+			summary: `Reported as ${word.toLowerCase()} by a ${retracted.issuer.kind} source on ${retracted.date}, not yet confirmed by the publisher. Check ${retracted.evidenceUrl}`,
+		};
+	}
+
+	const cautions: string[] = [];
+	if (concern) cautions.push(`expression of concern on ${concern.date} per ${by(concern)}`);
+	if (disputed) cautions.push(`rated "${disputed.rating}" by ${by(disputed)} on ${disputed.date}`);
+	if (correction) cautions.push(`corrected on ${correction.date}${latestReplacement ? '; cite the corrected version' : ''}`);
+	if (cautions.length > 0) {
+		const text = cautions.join('; ');
+		return { ...base, verdict: 'caution', summary: text.charAt(0).toUpperCase() + text.slice(1) + '.' };
+	}
+
+	return {
+		...base,
+		verdict: 'no-active-notice',
+		summary: 'Earlier notices exist but none is currently in effect (for example, reinstated or rated true).',
+	};
+}
+
+export function computeVerdicts(subjects: readonly string[], notices: readonly Notice[]): SourceVerdict[] {
+	return subjects.map((s) => computeVerdict(s, notices));
+}

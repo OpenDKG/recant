@@ -1,0 +1,81 @@
+/**
+ * Core data model for Recant.
+ *
+ * A Notice is a single, dated statement that something happened to a source:
+ * it was retracted, corrected, flagged with an expression of concern, withdrawn,
+ * reinstated, or rated by a fact-checker. Notices are append-only: a later
+ * notice (for example a reinstatement) changes the verdict, it never edits or
+ * deletes an earlier one.
+ */
+
+export const NOTICE_KINDS = [
+	'retraction',
+	'correction',
+	'expression-of-concern',
+	'withdrawal',
+	'reinstatement',
+	'fact-check',
+] as const;
+export type NoticeKind = (typeof NOTICE_KINDS)[number];
+
+/** Who issued the underlying notice (not who recorded it in Recant). */
+export const ISSUER_KINDS = [
+	'publisher',
+	'journal',
+	'author',
+	'fact-checker',
+	'registry-import',
+	'community',
+] as const;
+export type IssuerKind = (typeof ISSUER_KINDS)[number];
+
+export const FACT_CHECK_RATINGS = ['false', 'misleading', 'mixed', 'true'] as const;
+export type FactCheckRating = (typeof FACT_CHECK_RATINGS)[number];
+
+export type IdentifierScheme = 'doi' | 'arxiv' | 'pmid' | 'url';
+
+export interface SourceIdentifier {
+	scheme: IdentifierScheme;
+	/** Normalised value, e.g. a lower-case DOI or a bare arXiv id. */
+	value: string;
+	/** Canonical IRI used as the subject in the register. */
+	iri: string;
+}
+
+export interface Notice {
+	/** Deterministic id: the same notice recorded twice gets the same id. */
+	id: string;
+	/** Canonical IRI of the source the notice is about. */
+	subject: string;
+	kind: NoticeKind;
+	/** Date the notice took effect, YYYY-MM-DD. */
+	date: string;
+	/** Where anyone can read the official notice (retraction DOI, publisher page, fact-check article). */
+	evidenceUrl: string;
+	issuer: { kind: IssuerKind; name?: string };
+	/** Short plain-text reason, e.g. "image duplication". */
+	reason?: string;
+	/** Only for fact-check notices. */
+	rating?: FactCheckRating;
+	/** Canonical IRI of the corrected or replacing version, when there is one. */
+	replacement?: string;
+	/** Bulk import this notice came from, e.g. "retraction-watch". */
+	importSource?: string;
+	/** Agent or user that recorded the notice in Recant. */
+	recordedBy?: string;
+	/** ISO timestamp of when it was recorded in Recant. */
+	recordedAt: string;
+}
+
+export type Verdict = 'do-not-cite' | 'caution' | 'no-active-notice' | 'not-in-register';
+
+export interface SourceVerdict {
+	subject: string;
+	verdict: Verdict;
+	/** One-line, plain-English explanation an agent can pass on to a person. */
+	summary: string;
+	/** Corrected or replacing version to cite instead, if known. */
+	citeInstead?: string;
+	/** Every notice considered, oldest first, so the reasoning can be checked. */
+	notices: Notice[];
+}
