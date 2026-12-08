@@ -139,7 +139,7 @@ test('a later community retraction never overrides an active publisher retractio
 			issuerName: 'anonymous',
 			evidenceUrl: 'https://example.com/community',
 		}),
-	]);
+	], { trust: trusted });
 	assert.equal(v.verdict, 'do-not-cite');
 });
 

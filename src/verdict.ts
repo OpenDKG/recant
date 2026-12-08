@@ -1,4 +1,4 @@
-import { authorityOf, emptyTrustRegistry, type TrustRegistry } from './trust.js';
+import { authorityOf, emptyTrustRegistry, TIER_WEIGHT, type TrustRegistry } from './trust.js';
 import type { Corroboration, IssuerKind, Notice, SourceVerdict } from './types.js';
 
 /**
@@ -39,9 +39,13 @@ export function corroborationOf(notices: readonly Notice[]): Corroboration {
 	return { observations: notices.length, independent: groups.size, issuers };
 }
 
+/**
+ * Replay order is independent of local state: date first, then the notice id.
+ * recordedAt is not part of the id, so it must not decide a verdict.
+ */
 function chronological(a: Notice, b: Notice): number {
 	if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-	return a.recordedAt < b.recordedAt ? -1 : a.recordedAt > b.recordedAt ? 1 : 0;
+	return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /**
@@ -121,8 +125,17 @@ export function computeVerdict(
 		}
 	}
 
-	const retracted = retractions.at(-1);
-	concern = concerns.at(-1);
+	const rank = (n: Notice): number => TIER_WEIGHT[authorityOf(n, trust).tier];
+	const strongest = (list: Notice[]): Notice | undefined =>
+		list.reduce<Notice | undefined>((best, n) => {
+			if (!best) return n;
+			const diff = rank(n) - rank(best);
+			if (diff !== 0) return diff > 0 ? n : best;
+			if (n.date !== best.date) return n.date > best.date ? n : best;
+			return n.id > best.id ? n : best;
+		}, undefined);
+	const retracted = strongest(retractions);
+	concern = strongest(concerns);
 
 	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
 	const authority = (n: Notice) => authorityOf(n, trust);
