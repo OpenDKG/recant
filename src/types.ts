@@ -77,6 +77,24 @@ export interface Notice {
 export type Verdict = 'do-not-cite' | 'caution' | 'no-active-notice' | 'not-in-register';
 
 /**
+ * The only reason vocabulary that may reach an agent. Free-text reasons stay
+ * in the local store for humans and are never serialised into MCP output.
+ */
+export const REASON_CODES = [
+	'retraction',
+	'correction',
+	'expression-of-concern',
+	'withdrawal',
+	'reinstatement',
+	'fact-check-false',
+	'fact-check-misleading',
+	'fact-check-mixed',
+	'fact-check-true',
+	'other',
+] as const;
+export type ReasonCode = (typeof REASON_CODES)[number];
+
+/**
  * How many source records back a set of notices, and how many of them are
  * independent. Retraction Watch and Crossref carry the same underlying
  * retraction data, so they count as one source family.
