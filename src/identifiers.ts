@@ -14,6 +14,12 @@ const PUBMED_URL_RE = /pubmed\.ncbi\.nlm\.nih\.gov\/(\d{1,9})/i;
 
 const TRACKING_PARAMS = /^(utm_[a-z]+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src|igshid)$/i;
 
+/** Known publisher/resolver hosts whose article paths can carry a DOI. */
+const PUBLISHER_HOST_RE =
+	/(^|\.)(springer\.com|springeropen\.com|nature\.com|sciencedirect\.com|science\.org|cell\.com|wiley\.com|tandfonline\.com|sagepub\.com|cambridge\.org|oup\.com|bmj\.com|jamanetwork\.com|nejm\.org|plos\.org|frontiersin\.org|mdpi\.com|iopscience\.iop\.org|aps\.org|acs\.org|rsc\.org|karger\.com|degruyter\.com|thieme-connect\.com|elsevier\.com)$/i;
+const DOI_PATH_RE = /(10\.\d{4,9}\/[^\s?#]+)/;
+const PATH_TAIL_RE = /\/(?:abstract|full|epdf|pdf|html|meta|references|figures|tables|supplementary|metrics|summary)$/i;
+
 /** Characters that must not appear raw inside an IRI written into SPARQL or N-Quads. */
 const IRI_UNSAFE = /[\u0000- <>"{}|\\^`]/g;
 
@@ -57,8 +63,37 @@ export function doiIdentifier(raw: string): SourceIdentifier | null {
 	return { scheme: 'doi', value, iri: `https://doi.org/${encodeIriUnsafe(value)}` };
 }
 
-export function arxivIdentifier(raw: string): SourceIdentifier | null {
-	const match = ARXIV_URL_RE.exec(raw) ?? ARXIV_RE.exec(raw);
+/**
+ * Reference lists often cite a publisher landing page rather than a bare DOI.
+ * If the path decodes to a DOI on a known publisher host, prefer the DOI and
+ * drop the path tail (`/full`, `/pdf`, ...). Unknown hosts stay URLs so a
+ * random page containing a DOI string is not silently re-keyed.
+ */
+export function doiFromPublisherUrl(raw: string): SourceIdentifier | null {
+	let url: URL;
+	try {
+		url = new URL(raw.trim());
+	} catch {
+		return null;
+	}
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+	if (!PUBLISHER_HOST_RE.test(url.hostname.toLowerCase())) return null;
+	let path = url.pathname;
+	try {
+		path = decodeURIComponent(path);
+	} catch {
+		// leave the encoded path; a `%2F` DOI simply will not match
+	}
+	const match = DOI_PATH_RE.exec(path);
+	if (!match?.[1]) return null;
+	let value = match[1];
+	while (PATH_TAIL_RE.test(value)) value = value.replace(PATH_TAIL_RE, '');
+	value = stripTrailingPunctuation(value).replace(/\/+$/, '').toLowerCase();
+	if (!DOI_RE.test(value)) return null;
+	return { scheme: 'doi', value, iri: `https://doi.org/${encodeIriUnsafe(value)}` };
+}
+
+export function arxivIdentifier(raw: string): SourceIdentifier | null {	const match = ARXIV_URL_RE.exec(raw) ?? ARXIV_RE.exec(raw);
 	if (!match?.[1]) return null;
 	const value = match[1].toLowerCase();
 	return { scheme: 'arxiv', value, iri: `https://arxiv.org/abs/${value}` };
@@ -120,7 +155,7 @@ export function parseIdentifier(input: string): SourceIdentifier | null {
 		if (host === 'doi.org' || host === 'dx.doi.org') return doiIdentifier(raw);
 		if (host === 'arxiv.org') return arxivIdentifier(raw) ?? urlIdentifier(raw);
 		if (host === 'pubmed.ncbi.nlm.nih.gov') return pmidIdentifier(raw) ?? urlIdentifier(raw);
-		return urlIdentifier(raw);
+		return doiFromPublisherUrl(raw) ?? urlIdentifier(raw);
 	}
 	return doiIdentifier(raw) ?? arxivIdentifier(raw) ?? pmidIdentifier(raw);
 }

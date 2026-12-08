@@ -113,6 +113,23 @@ test('a v0.1.0 store is rejected with a delete-and-re-import message', async () 
 	}
 });
 
+test('a landing-page URL and its bare DOI produce one verdict row', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const result = await checkSources(new LocalRegister(join(dir, 'notices.jsonl')), {
+			identifiers: [
+				'https://link.springer.com/article/10.1007%2Fs00134-020-06050-1',
+				'10.1007/s00134-020-06050-1',
+			],
+		});
+		assert.equal(result.checked, 1);
+		assert.equal(result.results.length, 1);
+		assert.equal(result.results[0]!.input.scheme, 'doi');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('checkSources over a draft answer ranks the retracted source first', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
 	try {
