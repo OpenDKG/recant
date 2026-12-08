@@ -48,7 +48,12 @@ export function formatCheck(result: CheckResult): string {
 			? `No recognisable sources. Could not read: ${result.unrecognised.join(', ')}`
 			: 'No DOIs, arXiv ids, PubMed ids or URLs found.';
 	}
-	const label = { 'do-not-cite': 'DO NOT CITE', caution: 'CAUTION', 'no-active-notice': 'OK (past notices)', 'not-in-register': 'no notices' };
+	const label = {
+		'do-not-cite': 'DO NOT CITE',
+		caution: 'CAUTION',
+		'no-active-notice': 'NO ACTIVE NOTICE — history exists',
+		'not-in-register': 'NO NOTICES — not verified',
+	};
 	const lines = [...result.results]
 		.sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict])
 		.map((r) => {

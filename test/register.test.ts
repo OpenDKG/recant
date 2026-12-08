@@ -48,7 +48,7 @@ test('checkSources over a draft answer ranks the retracted source first', async 
 		assert.deepEqual(result.unrecognised, ['not a source']);
 		const text = formatCheck(result);
 		assert.match(text, /^\[DO NOT CITE\] doi:10\.5555\/abc\.123/);
-		assert.match(text, /\[no notices\] url:https:\/\/example\.com\/blog/);
+		assert.match(text, /\[NO NOTICES — not verified\] url:https:\/\/example\.com\/blog/);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
