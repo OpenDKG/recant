@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -67,6 +67,36 @@ test('an id collision keeps the strongest observation, in either write order', a
 		assert.equal((await second.record(publisher)).status, 'recorded');
 		assert.equal((await second.record(community)).status, 'duplicate');
 		assert.equal((await second.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('a running register reloads when the file changes', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const path = join(dir, 'notices.jsonl');
+		const reg = new LocalRegister(path);
+		assert.deepEqual(await reg.lookup([notice.subject]), []);
+
+		await writeFile(path, `${JSON.stringify({ recantStoreVersion: 1 })}\n${JSON.stringify(notice)}\n`, 'utf8');
+		assert.equal((await reg.lookup([notice.subject])).length, 1);
+
+		const later = createNotice({
+			subject: '10.5555/abc.123',
+			kind: 'correction',
+			date: '2024-03-01',
+			evidenceUrl: 'https://example.com/correction',
+			issuerKind: 'journal',
+			issuerId: 'issuer:example-journal',
+			recordedAt: '2024-03-02T00:00:00.000Z',
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		await appendFile(path, `${JSON.stringify(later)}\n`, 'utf8');
+
+		const after = await reg.lookup([notice.subject]);
+		assert.equal(after.length, 2);
+		assert.ok(after.some((n) => n.id === later.id));
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { DkgClient, DkgError, type ShareOutcome } from './dkg.js';
 import { bindingsToNotices, lookupSparql, noticeToQuads } from './rdf.js';
@@ -43,12 +43,35 @@ const STORE_HEADER = JSON.stringify({ recantStoreVersion: STORE_FORMAT_VERSION }
  */
 export class LocalRegister implements Register {
 	private cache?: Map<string, Notice>;
+	private snapshot?: { mtimeMs: number; size: number };
 	private headerNeeded = false;
 
 	constructor(private readonly path: string) {}
 
+	/**
+	 * Change detection is a stat on (mtimeMs, size), deliberately not fs.watch:
+	 * watch semantics differ across platforms and the MCP server only needs to
+	 * notice the change before the next lookup.
+	 */
+	private async fileSnapshot(): Promise<{ mtimeMs: number; size: number } | undefined> {
+		try {
+			const s = await stat(this.path);
+			return { mtimeMs: s.mtimeMs, size: s.size };
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+			throw error;
+		}
+	}
+
 	private async load(): Promise<Map<string, Notice>> {
-		if (this.cache) return this.cache;
+		const snapshot = await this.fileSnapshot();
+		const unchanged =
+			snapshot === undefined
+				? this.snapshot === undefined
+				: this.snapshot !== undefined &&
+					this.snapshot.mtimeMs === snapshot.mtimeMs &&
+					this.snapshot.size === snapshot.size;
+		if (this.cache && unchanged) return this.cache;
 		const map = new Map<string, Notice>();
 		let text = '';
 		try {
@@ -93,6 +116,7 @@ export class LocalRegister implements Register {
 			}
 		}
 		this.cache = map;
+		this.snapshot = snapshot;
 		return map;
 	}
 
@@ -105,6 +129,7 @@ export class LocalRegister implements Register {
 			}
 			await mkdir(dirname(this.path), { recursive: true });
 			await appendFile(this.path, `${JSON.stringify(notice)}\n`, 'utf8');
+			this.snapshot = await this.fileSnapshot();
 			map.set(notice.id, notice);
 			return { id: notice.id, status: 'replaced', detail: 'kept the stronger incoming observation' };
 		}
@@ -112,6 +137,7 @@ export class LocalRegister implements Register {
 		const prefix = this.headerNeeded ? `${STORE_HEADER}\n` : '';
 		await appendFile(this.path, `${prefix}${JSON.stringify(notice)}\n`, 'utf8');
 		this.headerNeeded = false;
+		this.snapshot = await this.fileSnapshot();
 		map.set(notice.id, notice);
 		return { id: notice.id, status: 'recorded' };
 	}
