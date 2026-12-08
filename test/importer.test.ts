@@ -52,6 +52,23 @@ test('a row with no RetractionNature is quarantined, never guessed as a retracti
 	assert.match(report.skipped[0]!.reason, /RetractionNature/);
 });
 
+test('rows with both a DOI and a PMID emit a typed same-work alias', () => {
+	const csv = [
+		'Record ID,OriginalPaperDOI,OriginalPaperPubMedID,RetractionDate,RetractionNature,RetractionDOI',
+		'1,10.5555/orig.0009,999,3/14/2021,Retraction,10.5555/retract.0009',
+	].join('\n');
+	const report = importRetractionWatch(csv);
+	assert.equal(report.notices.length, 1);
+	assert.deepEqual(report.aliases, [
+		{
+			from: 'https://doi.org/10.5555/orig.0009',
+			to: 'https://pubmed.ncbi.nlm.nih.gov/999/',
+			kind: 'same-work',
+			source: 'retraction-watch',
+		},
+	]);
+});
+
 test('limit stops early', async () => {
 	const report = importRetractionWatch(await readFile(fixture, 'utf8'), { limit: 1 });
 	assert.equal(report.notices.length, 1);

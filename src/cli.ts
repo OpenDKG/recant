@@ -193,6 +193,7 @@ async function main(argv: string[]): Promise<number> {
 		let recorded = 0;
 		let replaced = 0;
 		let duplicates = 0;
+		let aliasesStored = 0;
 		if (!values['dry-run']) {
 			const register = registerFromEnv();
 			for (const notice of report.notices) {
@@ -203,6 +204,9 @@ async function main(argv: string[]): Promise<number> {
 					if (r.status === 'replaced') replaced++;
 				}
 			}
+			if (register.recordAliases && report.aliases.length > 0) {
+				aliasesStored = await register.recordAliases(report.aliases);
+			}
 		}
 		console.log(
 			JSON.stringify(
@@ -211,6 +215,8 @@ async function main(argv: string[]): Promise<number> {
 					recorded,
 					replaced,
 					duplicates,
+					aliases: report.aliases.length,
+					aliasesStored,
 					skipped: report.skipped.length,
 					firstSkipped: report.skipped.slice(0, 10),
 					dryRun: values['dry-run'],

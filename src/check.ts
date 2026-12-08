@@ -1,7 +1,7 @@
 import { extractIdentifiers, parseIdentifier } from './identifiers.js';
 import type { Register } from './register.js';
 import type { TrustRegistry } from './trust.js';
-import type { SourceIdentifier, SourceVerdict } from './types.js';
+import type { Alias, SourceIdentifier, SourceVerdict } from './types.js';
 import { computeVerdicts } from './verdict.js';
 
 export interface CheckRequest {
@@ -39,8 +39,23 @@ export async function checkSources(
 	}
 	const inputs = [...ids.values()].slice(0, MAX_SOURCES_PER_CHECK);
 	const subjects = inputs.map((i) => i.iri);
-	const notices = subjects.length > 0 ? await register.lookup(subjects) : [];
-	const verdicts = computeVerdicts(subjects, notices, { trust: options.trust });
+	const aliasRows = register.aliases && subjects.length > 0 ? await register.aliases(subjects) : [];
+	const aliases = new Map<string, Alias[]>();
+	const lookupSubjects = new Set(subjects);
+	for (const alias of aliasRows) {
+		// Only same-work links propagate in v0.1.1. A preprint or prior version is
+		// stored as a relation but must not silently inherit an unrelated verdict.
+		if (alias.kind !== 'same-work') continue;
+		lookupSubjects.add(alias.from);
+		lookupSubjects.add(alias.to);
+		for (const key of [alias.from, alias.to]) {
+			const list = aliases.get(key) ?? [];
+			list.push(alias);
+			aliases.set(key, list);
+		}
+	}
+	const notices = lookupSubjects.size > 0 ? await register.lookup([...lookupSubjects]) : [];
+	const verdicts = computeVerdicts(subjects, notices, { trust: options.trust, aliases });
 	return {
 		checked: inputs.length,
 		unrecognised,
@@ -67,7 +82,10 @@ export function formatCheck(result: CheckResult): string {
 		.sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict])
 		.map((r) => {
 			const instead = r.citeInstead ? `\n    cite instead: ${r.citeInstead}` : '';
-			return `[${label[r.verdict]}] ${r.input.scheme}:${r.input.value}\n    ${r.summary}${instead}`;
+			const via = r.matchedViaAlias
+				? `\n    matched via ${r.matchedViaAlias.kind}: ${r.matchedViaAlias.iri}`
+				: '';
+			return `[${label[r.verdict]}] ${r.input.scheme}:${r.input.value}\n    ${r.summary}${via}${instead}`;
 		});
 	if (result.unrecognised.length > 0) lines.push(`Could not read: ${result.unrecognised.join(', ')}`);
 	return lines.join('\n');

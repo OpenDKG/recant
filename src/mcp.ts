@@ -85,6 +85,7 @@ export interface AgentVerdict {
 	disputed?: boolean;
 	evidenceLinks?: string[];
 	outOfScope?: boolean;
+	matchedViaAlias?: { iri: string; kind: 'same-work' | 'preprint-of' | 'version-of' };
 	notices: AgentNotice[];
 	corroboration: Corroboration;
 }
@@ -190,6 +191,7 @@ export function sanitizeCheckResult(result: CheckResult, trust: TrustRegistry): 
 				...(v.disputed ? { disputed: true } : {}),
 				...(evidenceLinks.length > 0 ? { evidenceLinks } : {}),
 				...(v.outOfScope ? { outOfScope: true } : {}),
+				...(v.matchedViaAlias ? { matchedViaAlias: v.matchedViaAlias } : {}),
 				notices,
 				corroboration: v.corroboration,
 			};

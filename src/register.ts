@@ -1,8 +1,9 @@
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { DkgClient, DkgError, type ShareOutcome } from './dkg.js';
+import { isSafeIri } from './identifiers.js';
 import { bindingsToNotices, lookupSparql, noticeToQuads } from './rdf.js';
-import type { Notice } from './types.js';
+import { ALIAS_KINDS, type Alias, type Notice } from './types.js';
 import { ISSUER_WEIGHT } from './verdict.js';
 
 /** Higher is stronger: a stronger observation wins an id collision. */
@@ -24,6 +25,22 @@ export interface RecordResult {
 export interface Register {
 	record(notice: Notice): Promise<RecordResult>;
 	lookup(subjects: readonly string[]): Promise<Notice[]>;
+	/** Typed identifier links. Backends without alias storage may omit this. */
+	aliases?(subjects: readonly string[]): Promise<Alias[]>;
+	/** Persist alias links; returns how many were new. */
+	recordAliases?(aliases: readonly Alias[]): Promise<number>;
+}
+
+function aliasKey(alias: Alias): string {
+	return `${alias.kind}\n${alias.from}\n${alias.to}`;
+}
+
+function normaliseAlias(alias: Alias): Alias | undefined {
+	if (!alias || typeof alias.from !== 'string' || typeof alias.to !== 'string') return undefined;
+	if (!isSafeIri(alias.from) || !isSafeIri(alias.to)) return undefined;
+	if (!ALIAS_KINDS.includes(alias.kind) || alias.from === alias.to) return undefined;
+	const source = typeof alias.source === 'string' ? alias.source.slice(0, 100) : undefined;
+	return { from: alias.from, to: alias.to, kind: alias.kind, ...(source ? { source } : {}) };
 }
 
 /**
@@ -35,6 +52,8 @@ export interface Register {
  */
 export const STORE_FORMAT_VERSION = 1;
 const STORE_HEADER = JSON.stringify({ recantStoreVersion: STORE_FORMAT_VERSION });
+export const ALIAS_FORMAT_VERSION = 1;
+const ALIAS_HEADER = JSON.stringify({ recantAliasVersion: ALIAS_FORMAT_VERSION });
 
 /**
  * Local register in a JSON Lines file. Good for trying Recant offline, for
@@ -45,17 +64,25 @@ export class LocalRegister implements Register {
 	private cache?: Map<string, Notice>;
 	private snapshot?: { mtimeMs: number; size: number };
 	private headerNeeded = false;
+	private readonly aliasPath: string;
+	private aliasCache?: Map<string, Alias>;
+	private aliasSnapshot?: { mtimeMs: number; size: number };
+	private aliasHeaderNeeded = false;
 
-	constructor(private readonly path: string) {}
+	constructor(private readonly path: string) {
+		this.aliasPath = `${path}.aliases.jsonl`;
+	}
 
 	/**
 	 * Change detection is a stat on (mtimeMs, size), deliberately not fs.watch:
 	 * watch semantics differ across platforms and the MCP server only needs to
 	 * notice the change before the next lookup.
 	 */
-	private async fileSnapshot(): Promise<{ mtimeMs: number; size: number } | undefined> {
+	private async fileSnapshot(
+		path: string,
+	): Promise<{ mtimeMs: number; size: number } | undefined> {
 		try {
-			const s = await stat(this.path);
+			const s = await stat(path);
 			return { mtimeMs: s.mtimeMs, size: s.size };
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
@@ -64,7 +91,7 @@ export class LocalRegister implements Register {
 	}
 
 	private async load(): Promise<Map<string, Notice>> {
-		const snapshot = await this.fileSnapshot();
+		const snapshot = await this.fileSnapshot(this.path);
 		const unchanged =
 			snapshot === undefined
 				? this.snapshot === undefined
@@ -129,7 +156,7 @@ export class LocalRegister implements Register {
 			}
 			await mkdir(dirname(this.path), { recursive: true });
 			await appendFile(this.path, `${JSON.stringify(notice)}\n`, 'utf8');
-			this.snapshot = await this.fileSnapshot();
+			this.snapshot = await this.fileSnapshot(this.path);
 			map.set(notice.id, notice);
 			return { id: notice.id, status: 'replaced', detail: 'kept the stronger incoming observation' };
 		}
@@ -137,7 +164,7 @@ export class LocalRegister implements Register {
 		const prefix = this.headerNeeded ? `${STORE_HEADER}\n` : '';
 		await appendFile(this.path, `${prefix}${JSON.stringify(notice)}\n`, 'utf8');
 		this.headerNeeded = false;
-		this.snapshot = await this.fileSnapshot();
+		this.snapshot = await this.fileSnapshot(this.path);
 		map.set(notice.id, notice);
 		return { id: notice.id, status: 'recorded' };
 	}
@@ -149,6 +176,81 @@ export class LocalRegister implements Register {
 
 	async size(): Promise<number> {
 		return (await this.load()).size;
+	}
+
+	private async loadAliases(): Promise<Map<string, Alias>> {
+		const snapshot = await this.fileSnapshot(this.aliasPath);
+		const unchanged =
+			snapshot === undefined
+				? this.aliasSnapshot === undefined
+				: this.aliasSnapshot !== undefined &&
+					this.aliasSnapshot.mtimeMs === snapshot.mtimeMs &&
+					this.aliasSnapshot.size === snapshot.size;
+		if (this.aliasCache && unchanged) return this.aliasCache;
+		const map = new Map<string, Alias>();
+		let text = '';
+		try {
+			text = await readFile(this.aliasPath, 'utf8');
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+		}
+		const lines = text.split('\n').filter((line) => line.trim());
+		let first = 0;
+		if (lines.length > 0) {
+			let header: { recantAliasVersion?: unknown } | undefined;
+			try {
+				header = JSON.parse(lines[0]!) as { recantAliasVersion?: unknown };
+			} catch {
+				header = undefined;
+			}
+			if (header?.recantAliasVersion !== ALIAS_FORMAT_VERSION) {
+				throw new Error(
+					`alias file "${this.aliasPath}" is not format ${ALIAS_FORMAT_VERSION}. ` +
+						`Delete the alias file and re-import your sources.`,
+				);
+			}
+			first = 1;
+		} else {
+			this.aliasHeaderNeeded = true;
+		}
+		for (const line of lines.slice(first)) {
+			try {
+				const alias = normaliseAlias(JSON.parse(line) as Alias);
+				if (alias) map.set(aliasKey(alias), alias);
+			} catch {
+				// skip a damaged alias line
+			}
+		}
+		this.aliasCache = map;
+		this.aliasSnapshot = snapshot;
+		return map;
+	}
+
+	async aliases(subjects: readonly string[]): Promise<Alias[]> {
+		const wanted = new Set(subjects);
+		return [...(await this.loadAliases()).values()].filter(
+			(alias) => wanted.has(alias.from) || wanted.has(alias.to),
+		);
+	}
+
+	async recordAliases(aliases: readonly Alias[]): Promise<number> {
+		const map = await this.loadAliases();
+		const fresh: Alias[] = [];
+		for (const raw of aliases) {
+			const alias = normaliseAlias(raw);
+			if (!alias) continue;
+			const key = aliasKey(alias);
+			if (map.has(key)) continue;
+			map.set(key, alias);
+			fresh.push(alias);
+		}
+		if (fresh.length === 0) return 0;
+		await mkdir(dirname(this.aliasPath), { recursive: true });
+		const prefix = this.aliasHeaderNeeded ? `${ALIAS_HEADER}\n` : '';
+		await appendFile(this.aliasPath, `${prefix}${fresh.map((a) => JSON.stringify(a)).join('\n')}\n`, 'utf8');
+		this.aliasHeaderNeeded = false;
+		this.aliasSnapshot = await this.fileSnapshot(this.aliasPath);
+		return fresh.length;
 	}
 }
 

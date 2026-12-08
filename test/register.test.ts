@@ -9,6 +9,7 @@ import { createNotice } from '../src/notice.js';
 import { noticeToQuads, type Quad } from '../src/rdf.js';
 import { DkgRegister, kaName, LocalRegister } from '../src/register.js';
 import { createTrustRegistry } from '../src/trust.js';
+import type { Alias } from '../src/types.js';
 
 const notice = createNotice({
 	subject: '10.5555/abc.123',
@@ -67,6 +68,33 @@ test('an id collision keeps the strongest observation, in either write order', a
 		assert.equal((await second.record(publisher)).status, 'recorded');
 		assert.equal((await second.record(community)).status, 'duplicate');
 		assert.equal((await second.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('same-work aliases expand at lookup and report matchedViaAlias', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const path = join(dir, 'notices.jsonl');
+		const reg = new LocalRegister(path);
+		await reg.record(notice);
+		const alias: Alias = {
+			from: 'https://doi.org/10.5555/abc.123',
+			to: 'https://pubmed.ncbi.nlm.nih.gov/999/',
+			kind: 'same-work',
+			source: 'test',
+		};
+		assert.equal(await reg.recordAliases([alias]), 1);
+		assert.equal(await reg.recordAliases([alias]), 0);
+		assert.deepEqual(await new LocalRegister(path).aliases(['https://pubmed.ncbi.nlm.nih.gov/999/']), [alias]);
+
+		const result = await checkSources(reg, { identifiers: ['PMID 999'] }, { trust });
+		assert.equal(result.results[0]!.verdict, 'do-not-cite');
+		assert.deepEqual(result.results[0]!.matchedViaAlias, {
+			iri: 'https://doi.org/10.5555/abc.123',
+			kind: 'same-work',
+		});
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

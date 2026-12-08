@@ -32,14 +32,29 @@ export type IssuerKind = (typeof ISSUER_KINDS)[number];
 export const FACT_CHECK_RATINGS = ['false', 'misleading', 'mixed', 'true'] as const;
 export type FactCheckRating = (typeof FACT_CHECK_RATINGS)[number];
 
-export type IdentifierScheme = 'doi' | 'arxiv' | 'pmid' | 'url';
-
-export interface SourceIdentifier {
+export type IdentifierScheme = 'doi' | 'arxiv' | 'pmid' | 'url';export interface SourceIdentifier {
 	scheme: IdentifierScheme;
 	/** Normalised value, e.g. a lower-case DOI or a bare arXiv id. */
 	value: string;
 	/** Canonical IRI used as the subject in the register. */
 	iri: string;
+}
+
+/**
+ * Typed links between identifiers for the same work. Only `same-work` expands
+ * at lookup in v0.1.1; the other kinds are stored so the relation is not lost.
+ */
+export const ALIAS_KINDS = ['same-work', 'preprint-of', 'version-of'] as const;
+export type AliasKind = (typeof ALIAS_KINDS)[number];
+
+export interface Alias {
+	/** Canonical IRI the link starts at. */
+	from: string;
+	/** Canonical IRI it points to. */
+	to: string;
+	kind: AliasKind;
+	/** Importer or writer that supplied the link. */
+	source?: string;
 }
 
 export interface Notice {
@@ -119,6 +134,8 @@ export interface SourceVerdict {
 	notices: Notice[];
 	/** How many independent source records agree. */
 	corroboration: Corroboration;
+	/** The notice was found through an identifier alias rather than the exact subject. */
+	matchedViaAlias?: { iri: string; kind: AliasKind };
 	/** Active notices at the same weight disagree. */
 	disputed?: boolean;
 	/** Evidence for every notice in a dispute. */

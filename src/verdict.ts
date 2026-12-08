@@ -1,5 +1,5 @@
 import { authorityOf, emptyTrustRegistry, TIER_WEIGHT, type TrustRegistry } from './trust.js';
-import type { Corroboration, IssuerKind, Notice, SourceVerdict } from './types.js';
+import type { Alias, Corroboration, IssuerKind, Notice, SourceVerdict } from './types.js';
 
 /**
  * How much weight a notice carries depends on who issued it. A retraction
@@ -59,6 +59,8 @@ function chronological(a: Notice, b: Notice): number {
 export interface VerdictOptions {
 	/** The registry that grants authority. Defaults to an empty registry: nothing is trusted. */
 	trust?: TrustRegistry;
+	/** Typed identifier links keyed by each endpoint IRI. */
+	aliases?: ReadonlyMap<string, Alias[]>;
 }
 
 export function computeVerdict(
@@ -67,7 +69,15 @@ export function computeVerdict(
 	options: VerdictOptions = {},
 ): SourceVerdict {
 	const trust = options.trust ?? emptyTrustRegistry();
-	const relevant = notices.filter((n) => n.subject === subject).sort(chronological);
+	const aliasIris = new Set<string>();
+	for (const alias of options.aliases?.get(subject) ?? []) {
+		if (alias.kind !== 'same-work') continue;
+		if (alias.from === subject) aliasIris.add(alias.to);
+		else if (alias.to === subject) aliasIris.add(alias.from);
+	}
+	const relevant = notices
+		.filter((n) => n.subject === subject || aliasIris.has(n.subject))
+		.sort(chronological);
 	if (relevant.length === 0) {
 		return {
 			subject,
@@ -142,11 +152,13 @@ export function computeVerdict(
 	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
 	const authority = (n: Notice) => authorityOf(n, trust);
 	const outOfScope = relevant.some((n) => authority(n).outOfScope);
+	const viaAlias = relevant.find((n) => aliasIris.has(n.subject));
 	const base = {
 		subject,
 		notices: relevant,
 		corroboration: corroborationOf(relevant),
 		...(latestReplacement ? { citeInstead: latestReplacement } : {}),
+		...(viaAlias ? { matchedViaAlias: { iri: viaAlias.subject, kind: 'same-work' as const } } : {}),
 		...(outOfScope ? { outOfScope: true } : {}),
 	};
 	const by = (n: Notice) => {

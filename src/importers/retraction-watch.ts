@@ -1,5 +1,6 @@
+import { parseIdentifier } from '../identifiers.js';
 import { createNotice, NoticeValidationError } from '../notice.js';
-import type { Notice } from '../types.js';
+import type { Alias, Notice } from '../types.js';
 import { parseCsv } from './csv.js';
 
 /**
@@ -57,6 +58,8 @@ export function cleanReason(value: string | undefined): string | undefined {
 
 export interface ImportReport {
 	notices: Notice[];
+	/** Typed DOI–PMID links found on the same row. */
+	aliases: Alias[];
 	/** Data record number (1 = first record after the header). Records can span lines. */
 	skipped: { record: number; reason: string }[];
 }
@@ -64,8 +67,10 @@ export interface ImportReport {
 export function importRetractionWatch(csvText: string, options: { limit?: number; recordedBy?: string } = {}): ImportReport {
 	const rows = parseCsv(csvText);
 	const notices: Notice[] = [];
+	const aliases: Alias[] = [];
 	const skipped: ImportReport['skipped'] = [];
 	const seen = new Set<string>();
+	const aliasSeen = new Set<string>();
 
 	rows.forEach((raw, index) => {
 		if (options.limit !== undefined && notices.length >= options.limit) return;
@@ -84,6 +89,17 @@ export function importRetractionWatch(csvText: string, options: { limit?: number
 		}
 		const originalDoi = present(r.originalpaperdoi);
 		const originalPmid = present(r.originalpaperpubmedid);
+		if (originalDoi && originalPmid) {
+			const doi = parseIdentifier(originalDoi);
+			const pmid = parseIdentifier(`PMID ${originalPmid}`);
+			if (doi?.scheme === 'doi' && pmid?.scheme === 'pmid') {
+				const key = `${doi.iri}\n${pmid.iri}`;
+				if (!aliasSeen.has(key)) {
+					aliasSeen.add(key);
+					aliases.push({ from: doi.iri, to: pmid.iri, kind: 'same-work', source: IMPORT_SOURCE });
+				}
+			}
+		}
 		const subject = originalDoi ?? (originalPmid ? `PMID ${originalPmid}` : undefined);
 		if (!subject) {
 			skipped.push({ record, reason: 'no DOI or PubMed id for the original paper' });
@@ -128,5 +144,5 @@ export function importRetractionWatch(csvText: string, options: { limit?: number
 			skipped.push({ record, reason: message });
 		}
 	});
-	return { notices, skipped };
+	return { notices, aliases, skipped };
 }
