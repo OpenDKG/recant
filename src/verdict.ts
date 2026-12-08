@@ -1,3 +1,4 @@
+import { authorityOf, emptyTrustRegistry, type TrustRegistry } from './trust.js';
 import type { Corroboration, IssuerKind, Notice, SourceVerdict } from './types.js';
 
 /**
@@ -51,7 +52,17 @@ function chronological(a: Notice, b: Notice): number {
  * "no-active-notice" and "not-in-register" are deliberately not called "safe"
  * or "verified": the register only knows about problems someone has recorded.
  */
-export function computeVerdict(subject: string, notices: readonly Notice[]): SourceVerdict {
+export interface VerdictOptions {
+	/** The registry that grants authority. Defaults to an empty registry: nothing is trusted. */
+	trust?: TrustRegistry;
+}
+
+export function computeVerdict(
+	subject: string,
+	notices: readonly Notice[],
+	options: VerdictOptions = {},
+): SourceVerdict {
+	const trust = options.trust ?? emptyTrustRegistry();
 	const relevant = notices.filter((n) => n.subject === subject).sort(chronological);
 	if (relevant.length === 0) {
 		return {
@@ -91,18 +102,25 @@ export function computeVerdict(subject: string, notices: readonly Notice[]): Sou
 	}
 
 	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
+	const authority = (n: Notice) => authorityOf(n, trust);
+	const outOfScope = relevant.some((n) => authority(n).outOfScope);
 	const base = {
 		subject,
 		notices: relevant,
 		corroboration: corroborationOf(relevant),
 		...(latestReplacement ? { citeInstead: latestReplacement } : {}),
+		...(outOfScope ? { outOfScope: true } : {}),
 	};
-	const by = (n: Notice) => n.issuer.name ?? n.issuer.kind;
+	const by = (n: Notice) => {
+		const auth = authority(n);
+		return auth.registered && auth.inScope ? (auth.displayName ?? n.issuer.kind) : 'an unverified source';
+	};
 
 	if (retracted) {
 		const word = retracted.kind === 'withdrawal' ? 'Withdrawn' : 'Retracted';
 		const reason = retracted.reason ? ` (${retracted.reason})` : '';
-		if (ISSUER_WEIGHT[retracted.issuer.kind] >= AUTHORITATIVE) {
+		const auth = authority(retracted);
+		if (auth.tier === 'tier-1' && auth.inScope) {
 			return {
 				...base,
 				verdict: 'do-not-cite',
@@ -112,7 +130,8 @@ export function computeVerdict(subject: string, notices: readonly Notice[]): Sou
 		return {
 			...base,
 			verdict: 'caution',
-			summary: `Reported as ${word.toLowerCase()} by a ${retracted.issuer.kind} source on ${retracted.date}, not yet confirmed by the publisher. Check ${retracted.evidenceUrl}`,
+			outOfScope: auth.outOfScope,
+			summary: `Reported as ${word.toLowerCase()} by ${by(retracted)} on ${retracted.date}, not yet confirmed by a trusted publisher. Check ${retracted.evidenceUrl}`,
 		};
 	}
 
@@ -132,6 +151,10 @@ export function computeVerdict(subject: string, notices: readonly Notice[]): Sou
 	};
 }
 
-export function computeVerdicts(subjects: readonly string[], notices: readonly Notice[]): SourceVerdict[] {
-	return subjects.map((s) => computeVerdict(s, notices));
+export function computeVerdicts(
+	subjects: readonly string[],
+	notices: readonly Notice[],
+	options: VerdictOptions = {},
+): SourceVerdict[] {
+	return subjects.map((s) => computeVerdict(s, notices, options));
 }

@@ -1,5 +1,6 @@
 import { extractIdentifiers, parseIdentifier } from './identifiers.js';
 import type { Register } from './register.js';
+import type { TrustRegistry } from './trust.js';
 import type { SourceIdentifier, SourceVerdict } from './types.js';
 import { computeVerdicts } from './verdict.js';
 
@@ -19,7 +20,15 @@ export interface CheckResult {
 
 export const MAX_SOURCES_PER_CHECK = 200;
 
-export async function checkSources(register: Register, request: CheckRequest): Promise<CheckResult> {
+export interface CheckOptions {
+	trust?: TrustRegistry;
+}
+
+export async function checkSources(
+	register: Register,
+	request: CheckRequest,
+	options: CheckOptions = {},
+): Promise<CheckResult> {
 	const ids = new Map<string, SourceIdentifier>();
 	const unrecognised: string[] = [];
 	if (request.text) for (const id of extractIdentifiers(request.text)) ids.set(id.iri, id);
@@ -31,7 +40,7 @@ export async function checkSources(register: Register, request: CheckRequest): P
 	const inputs = [...ids.values()].slice(0, MAX_SOURCES_PER_CHECK);
 	const subjects = inputs.map((i) => i.iri);
 	const notices = subjects.length > 0 ? await register.lookup(subjects) : [];
-	const verdicts = computeVerdicts(subjects, notices);
+	const verdicts = computeVerdicts(subjects, notices, { trust: options.trust });
 	return {
 		checked: inputs.length,
 		unrecognised,

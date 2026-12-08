@@ -9,6 +9,7 @@ import { handleMessage } from '../src/mcp.js';
 import { createNotice, type NoticeInput } from '../src/notice.js';
 import type { Register } from '../src/register.js';
 import { LocalRegister } from '../src/register.js';
+import { createTrustRegistry } from '../src/trust.js';
 import { computeVerdict } from '../src/verdict.js';
 import type { SourceVerdict } from '../src/types.js';
 
@@ -25,6 +26,9 @@ const base: NoticeInput = {
 	recordedAt: '2020-02-01T00:00:00.000Z',
 };
 const n = (over: Partial<NoticeInput> = {}) => createNotice({ ...base, ...over });
+const trusted = createTrustRegistry([
+	{ issuerId: 'issuer:press', tier: 'tier-1', scopes: ['global'], name: 'Publisher Payload' },
+]);
 
 test('a community reinstatement cannot clear a publisher retraction', () => {
 	const v = computeVerdict(SUBJECT, [
@@ -59,7 +63,7 @@ test('a community notice recorded first cannot suppress the publisher record', a
 		assert.equal((await reg.record(community)).status, 'recorded');
 		assert.equal((await reg.record(publisher)).status, 'recorded');
 		assert.equal((await reg.lookup([SUBJECT])).length, 2);
-		assert.equal(computeVerdict(SUBJECT, await reg.lookup([SUBJECT])).verdict, 'do-not-cite');
+		assert.equal(computeVerdict(SUBJECT, await reg.lookup([SUBJECT]), { trust: trusted }).verdict, 'do-not-cite');
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

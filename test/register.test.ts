@@ -8,6 +8,7 @@ import { DkgClient } from '../src/dkg.js';
 import { createNotice } from '../src/notice.js';
 import { noticeToQuads, type Quad } from '../src/rdf.js';
 import { DkgRegister, kaName, LocalRegister } from '../src/register.js';
+import { createTrustRegistry } from '../src/trust.js';
 
 const notice = createNotice({
 	subject: '10.5555/abc.123',
@@ -20,6 +21,10 @@ const notice = createNotice({
 	reason: 'image duplication',
 	recordedAt: '2024-02-01T00:00:00.000Z',
 });
+
+const trust = createTrustRegistry([
+	{ issuerId: 'issuer:example-press', tier: 'tier-1', scopes: ['global'], name: 'Example Press' },
+]);
 
 test('local register is append-only and deduplicates', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
@@ -86,7 +91,7 @@ test('checkSources over a draft answer ranks the retracted source first', async 
 		const result = await checkSources(reg, {
 			text: 'Smith et al. (https://example.com/blog) built on doi:10.5555/ABC.123.',
 			identifiers: ['not a source'],
-		});
+		}, { trust });
 		assert.equal(result.checked, 2);
 		assert.deepEqual(result.unrecognised, ['not a source']);
 		const text = formatCheck(result);

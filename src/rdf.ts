@@ -38,6 +38,7 @@ export function noticeToQuads(n: Notice): Quad[] {
 		q(`${NS.prov}generatedAtTime`, literal(n.recordedAt)),
 	];
 	if (n.noticeDoi) quads.push(q(`${NS.recant}noticeDoi`, literal(n.noticeDoi)));
+	if (n.subjectIssn) quads.push(q(`${NS.recant}subjectIssn`, literal(n.subjectIssn)));
 	if (n.issuer.name) quads.push(q(`${NS.schema}publisher`, literal(n.issuer.name)));
 	if (n.reason) quads.push(q(`${NS.schema}description`, literal(n.reason)));
 	if (n.rating) quads.push(q(`${NS.recant}rating`, literal(n.rating)));
@@ -68,7 +69,7 @@ export function lookupSparql(subjects: readonly string[], limit = 1000): string 
 	return `PREFIX schema: <${NS.schema}>
 PREFIX prov: <${NS.prov}>
 PREFIX recant: <${NS.recant}>
-SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerId ?issuerName ?noticeDoi ?reason ?rating ?replacement ?importSource ?recordedBy ?recordedAt WHERE {
+SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerId ?issuerName ?noticeDoi ?subjectIssn ?reason ?rating ?replacement ?importSource ?recordedBy ?recordedAt WHERE {
   VALUES ?about { ${values} }
   ?notice a recant:Notice ;
     recant:about ?about ;
@@ -80,6 +81,7 @@ SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerId ?issuerName ?n
     prov:generatedAtTime ?recordedAt .
   OPTIONAL { ?notice schema:publisher ?issuerName }
   OPTIONAL { ?notice recant:noticeDoi ?noticeDoi }
+  OPTIONAL { ?notice recant:subjectIssn ?subjectIssn }
   OPTIONAL { ?notice schema:description ?reason }
   OPTIONAL { ?notice recant:rating ?rating }
   OPTIONAL { ?notice recant:replacement ?replacement }
@@ -137,6 +139,7 @@ export function bindingsToNotices(result: unknown): { notices: Notice[]; rejecte
 			const issuerName = get('issuerName');
 			const issuerId = get('issuerId');
 			const noticeDoi = get('noticeDoi');
+			const subjectIssn = get('subjectIssn');
 			const reason = get('reason');
 			const rating = get('rating');
 			const replacement = get('replacement');
@@ -151,6 +154,7 @@ export function bindingsToNotices(result: unknown): { notices: Notice[]; rejecte
 				issuerId: issuerId ?? '',
 				recordedAt: get('recordedAt') ?? '',
 				...(noticeDoi ? { noticeDoi } : {}),
+				...(subjectIssn ? { subjectIssn } : {}),
 				...(issuerName ? { issuerName } : {}),
 				...(reason ? { reason } : {}),
 				...(rating ? { rating } : {}),

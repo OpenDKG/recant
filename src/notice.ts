@@ -18,6 +18,8 @@ export interface NoticeInput {
 	evidenceUrl: string;
 	/** DOI of the notice itself, when it has one. Defaults to a DOI evidenceUrl. */
 	noticeDoi?: string;
+	/** ISSN of the journal that published the work, used for trust scope. */
+	subjectIssn?: string;
 	issuerKind: string;
 	/** Stable issuer id: importer:<source> or local:<machine-id>. */
 	issuerId: string;
@@ -93,6 +95,13 @@ function canonicalDoi(value: string): string | undefined {
 	return id?.scheme === 'doi' ? id.value : undefined;
 }
 
+function canonicalIssn(value: string): string {
+	const v = value.trim().toUpperCase();
+	const match = /^(\d{4})-?(\d{3}[\dX])$/.exec(v);
+	if (!match) throw new NoticeValidationError(`subjectIssn must look like 0140-6736 (got "${value}")`);
+	return `${match[1]}-${match[2]}`;
+}
+
 /**
  * The event is the underlying fact, independent of who reported it and where
  * they read it. Retraction Watch reports a notice with a PubMed evidence URL
@@ -133,6 +142,7 @@ export function createNotice(input: NoticeInput, now: () => Date = () => new Dat
 	} else {
 		noticeDoi = canonicalDoi(input.evidenceUrl);
 	}
+	const subjectIssn = input.subjectIssn ? canonicalIssn(input.subjectIssn) : undefined;
 
 	let rating: FactCheckRating | undefined;
 	if (kind === 'fact-check') {
@@ -143,7 +153,14 @@ export function createNotice(input: NoticeInput, now: () => Date = () => new Dat
 	}
 
 	const issuer = { kind: issuerKind, id: issuerId };
-	const base = { subject, kind, date, evidenceUrl: evidenceIri, ...(noticeDoi ? { noticeDoi } : {}) };
+	const base = {
+		subject,
+		kind,
+		date,
+		evidenceUrl: evidenceIri,
+		...(noticeDoi ? { noticeDoi } : {}),
+		...(subjectIssn ? { subjectIssn } : {}),
+	};
 	const notice: Notice = {
 		id: noticeId({ ...base, issuer }),
 		...base,

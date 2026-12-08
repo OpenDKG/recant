@@ -1,6 +1,11 @@
 import { createInterface } from 'node:readline';
 import { checkSources, formatCheck, MAX_SOURCES_PER_CHECK } from './check.js';
 import type { Register } from './register.js';
+import type { TrustRegistry } from './trust.js';
+
+export interface McpOptions {
+	trust?: TrustRegistry;
+}
 
 /**
  * Minimal Model Context Protocol server over stdio (newline-delimited
@@ -57,7 +62,11 @@ function fail(id: JsonRpcId, code: number, message: string) {
 }
 
 /** Handle one JSON-RPC message. Returns undefined for notifications. */
-export async function handleMessage(register: Register, message: unknown): Promise<unknown> {
+export async function handleMessage(
+	register: Register,
+	message: unknown,
+	options: McpOptions = {},
+): Promise<unknown> {
 	const req = message as Partial<JsonRpcRequest> | null;
 	if (!req || typeof req !== 'object' || req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
 		return fail(null, -32600, 'Invalid Request');
@@ -93,10 +102,14 @@ export async function handleMessage(register: Register, message: unknown): Promi
 				});
 			}
 			try {
-				const result = await checkSources(register, {
-					...(text ? { text } : {}),
-					...(identifiers ? { identifiers } : {}),
-				});
+				const result = await checkSources(
+					register,
+					{
+						...(text ? { text } : {}),
+						...(identifiers ? { identifiers } : {}),
+					},
+					{ trust: options.trust },
+				);
 				return reply(id, {
 					content: [{ type: 'text', text: formatCheck(result) }],
 					structuredContent: result,
@@ -114,7 +127,7 @@ export async function handleMessage(register: Register, message: unknown): Promi
 	}
 }
 
-export function serveStdio(register: Register): void {
+export function serveStdio(register: Register, options: McpOptions = {}): void {
 	const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 	rl.on('line', async (line) => {
 		if (!line.trim()) return;
@@ -125,7 +138,7 @@ export function serveStdio(register: Register): void {
 			process.stdout.write(`${JSON.stringify(fail(null, -32700, 'Parse error'))}\n`);
 			return;
 		}
-		const response = await handleMessage(register, message);
+		const response = await handleMessage(register, message, options);
 		if (response !== undefined) process.stdout.write(`${JSON.stringify(response)}\n`);
 	});
 }

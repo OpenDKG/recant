@@ -54,6 +54,8 @@ export interface Notice {
 	evidenceUrl: string;
 	/** DOI of the notice itself, when it has one (Retraction Watch RetractionDOI). */
 	noticeDoi?: string;
+	/** ISSN of the journal that published the work, when known. Used for trust scope. */
+	subjectIssn?: string;
 	/** Who issued the notice, and their stable registry id. */
 	issuer: { kind: IssuerKind; id: string; name?: string };
 	/** Short plain-text reason, e.g. "image duplication". Local-only: never sent over MCP. */
@@ -97,4 +99,6 @@ export interface SourceVerdict {
 	notices: Notice[];
 	/** How many independent source records agree. */
 	corroboration: Corroboration;
+	/** A claimed authority was found but it is not registered for this subject. */
+	outOfScope?: boolean;
 }

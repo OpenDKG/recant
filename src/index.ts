@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './identifiers.js';
 export * from './notice.js';
 export * from './verdict.js';
+export * from './trust.js';
 export * from './rdf.js';
 export * from './dkg.js';
 export * from './register.js';
