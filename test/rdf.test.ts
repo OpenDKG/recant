@@ -13,6 +13,7 @@ const notice = createNotice({
 	issuerName: 'Journal "of" Examples',
 	reason: 'Error in figure 2',
 	replacement: '10.5555/abc.123.v2',
+	reinstates: [`urn:recant:notice:${'a'.repeat(32)}`],
 	recordedAt: '2024-02-01T00:00:00.000Z',
 });
 
@@ -56,6 +57,7 @@ function rowFor(n: typeof notice, overrides: Record<string, unknown> = {}) {
 		issuerName: JSON.stringify(n.issuer.name),
 		reason: JSON.stringify(n.reason),
 		replacement: n.replacement,
+		reinstates: JSON.stringify(n.reinstates),
 		recordedAt: `"${n.recordedAt}"`,
 		...overrides,
 	};

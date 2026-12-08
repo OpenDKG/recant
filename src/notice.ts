@@ -27,6 +27,7 @@ export interface NoticeInput {
 	reason?: string;
 	rating?: string;
 	replacement?: string;
+	reinstates?: string[];
 	importSource?: string;
 	recordedBy?: string;
 	recordedAt?: string;
@@ -102,6 +103,20 @@ function canonicalIssn(value: string): string {
 	return `${match[1]}-${match[2]}`;
 }
 
+const NOTICE_ID_RE = /^urn:recant:notice:[0-9a-f]{32}$/;
+
+function cleanNoticeIds(value: string[] | undefined): string[] | undefined {
+	if (value === undefined) return undefined;
+	if (value.length === 0) return undefined;
+	if (value.length > 100) throw new NoticeValidationError('reinstates can name at most 100 notices');
+	const ids = value.map((raw) => {
+		const id = raw.trim().toLowerCase();
+		if (!NOTICE_ID_RE.test(id)) throw new NoticeValidationError(`reinstates must be notice ids (got "${raw}")`);
+		return id;
+	});
+	return [...new Set(ids)];
+}
+
 /**
  * The event is the underlying fact, independent of who reported it and where
  * they read it. Retraction Watch reports a notice with a PubMed evidence URL
@@ -173,6 +188,8 @@ export function createNotice(input: NoticeInput, now: () => Date = () => new Dat
 	if (reason) notice.reason = reason;
 	if (rating) notice.rating = rating;
 	if (input.replacement) notice.replacement = canonical(input.replacement, 'replacement');
+	const reinstates = cleanNoticeIds(input.reinstates);
+	if (reinstates) notice.reinstates = reinstates;
 	const importSource = cleanText(input.importSource, 100);
 	if (importSource) notice.importSource = importSource;
 	const recordedBy = cleanText(input.recordedBy, 200);

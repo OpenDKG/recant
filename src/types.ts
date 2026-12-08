@@ -64,6 +64,8 @@ export interface Notice {
 	rating?: FactCheckRating;
 	/** Canonical IRI of the corrected or replacing version, when there is one. */
 	replacement?: string;
+	/** Notice ids this reinstatement explicitly clears. */
+	reinstates?: string[];
 	/** Bulk import this notice came from, e.g. "retraction-watch". */
 	importSource?: string;
 	/** Agent or user that recorded the notice in Recant. */

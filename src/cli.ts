@@ -123,6 +123,7 @@ async function main(argv: string[]): Promise<number> {
 				reason: { type: 'string' },
 				rating: { type: 'string' },
 				replacement: { type: 'string' },
+				reinstates: { type: 'string', multiple: true, default: [] },
 				by: { type: 'string' },
 			},
 		});
@@ -143,6 +144,7 @@ async function main(argv: string[]): Promise<number> {
 			...(values.reason ? { reason: values.reason } : {}),
 			...(values.rating ? { rating: values.rating } : {}),
 			...(values.replacement ? { replacement: values.replacement } : {}),
+			...(values.reinstates.length > 0 ? { reinstates: values.reinstates } : {}),
 			...(values.by ? { recordedBy: values.by } : {}),
 		});
 		const trust = await trustFromEnv();

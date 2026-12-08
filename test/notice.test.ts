@@ -56,6 +56,10 @@ test('validation errors are specific', () => {
 	assert.throws(() => createNotice({ ...ok, evidenceUrl: 'trust me' }), /evidenceUrl/);
 	assert.throws(() => createNotice({ ...ok, kind: 'fact-check' }), /need a rating/);
 	assert.throws(() => createNotice({ ...ok, rating: 'false' }), /only applies to fact-check/);
+	assert.throws(
+		() => createNotice({ ...ok, kind: 'reinstatement', reinstates: ['not-a-notice-id'] }),
+		/notice ids/,
+	);
 });
 
 test('free text is cleaned and capped', () => {

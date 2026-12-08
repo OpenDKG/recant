@@ -70,6 +70,18 @@ test('fact-check rated false is caution; a later "true" rating supersedes it', (
 	assert.equal(computeVerdict(SUBJECT, [falseRating, trueRating], { trust }).verdict, 'no-active-notice');
 });
 
+test('a reinstatement can clear an explicitly linked notice from another issuer', () => {
+	const first = n({ evidenceUrl: 'https://doi.org/10.5555/retract.001a' });
+	const reinstatement = n({
+		kind: 'reinstatement',
+		issuerId: 'issuer:other',
+		date: '2025-01-01',
+		evidenceUrl: 'https://example.com/reinstated',
+		reinstates: [first.id],
+	});
+	assert.equal(computeVerdict(SUBJECT, [first, reinstatement], { trust }).verdict, 'no-active-notice');
+});
+
 test('an unregistered publisher cannot produce do-not-cite', () => {
 	const v = computeVerdict(SUBJECT, [n({ issuerId: 'issuer:unknown', issuerName: 'Nature' })]);
 	assert.equal(v.verdict, 'caution');

@@ -74,23 +74,43 @@ export function computeVerdict(
 		};
 	}
 
-	let retracted: Notice | undefined;
 	let concern: Notice | undefined;
 	let correction: Notice | undefined;
 	let disputed: Notice | undefined;
+	const retractions: Notice[] = [];
+	const concerns: Notice[] = [];
+	const lastIndex = (list: Notice[], issuerId: string): number => {
+		for (let i = list.length - 1; i >= 0; i--) if (list[i]!.issuer.id === issuerId) return i;
+		return -1;
+	};
 
 	for (const n of relevant) {
 		switch (n.kind) {
 			case 'retraction':
 			case 'withdrawal':
-				retracted = n;
+				retractions.push(n);
 				break;
-			case 'reinstatement':
-				retracted = undefined;
-				concern = undefined;
+			case 'reinstatement': {
+				const links = new Set(n.reinstates ?? []);
+				if (links.size > 0) {
+					// An explicit link clears exactly what it names, across issuers.
+					for (let i = retractions.length - 1; i >= 0; i--) {
+						if (links.has(retractions[i]!.id)) retractions.splice(i, 1);
+					}
+					for (let i = concerns.length - 1; i >= 0; i--) {
+						if (links.has(concerns[i]!.id)) concerns.splice(i, 1);
+					}
+				} else {
+					// Absent a link, clear only the latest preceding notice from the same issuer.
+					const r = lastIndex(retractions, n.issuer.id);
+					if (r >= 0) retractions.splice(r, 1);
+					const c = lastIndex(concerns, n.issuer.id);
+					if (c >= 0) concerns.splice(c, 1);
+				}
 				break;
+			}
 			case 'expression-of-concern':
-				concern = n;
+				concerns.push(n);
 				break;
 			case 'correction':
 				correction = n;
@@ -100,6 +120,9 @@ export function computeVerdict(
 				break;
 		}
 	}
+
+	const retracted = retractions.at(-1);
+	concern = concerns.at(-1);
 
 	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
 	const authority = (n: Notice) => authorityOf(n, trust);

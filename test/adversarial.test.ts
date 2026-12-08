@@ -41,7 +41,7 @@ test('a community reinstatement cannot clear a publisher retraction', () => {
 			issuerName: undefined,
 			evidenceUrl: 'https://example.com/reinstated',
 		}),
-	]);
+	], { trust: trusted });
 	assert.equal(v.verdict, 'do-not-cite');
 });
 
@@ -50,7 +50,7 @@ test('one reinstatement clears only one of two earlier retractions from the same
 		n({ date: '2010-01-01', evidenceUrl: 'https://doi.org/10.5555/retract.001a' }),
 		n({ date: '2015-01-01', evidenceUrl: 'https://doi.org/10.5555/retract.001b' }),
 		n({ kind: 'reinstatement', date: '2016-01-01', evidenceUrl: 'https://doi.org/10.5555/reinstate.001' }),
-	]);
+	], { trust: trusted });
 	assert.equal(v.verdict, 'do-not-cite');
 });
 
