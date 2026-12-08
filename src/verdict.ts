@@ -80,9 +80,10 @@ export function computeVerdict(
 
 	let concern: Notice | undefined;
 	let correction: Notice | undefined;
-	let disputed: Notice | undefined;
+	let factCheckNegative: Notice | undefined;
 	const retractions: Notice[] = [];
 	const concerns: Notice[] = [];
+	const reinstatements: Notice[] = [];
 	const lastIndex = (list: Notice[], issuerId: string): number => {
 		for (let i = list.length - 1; i >= 0; i--) if (list[i]!.issuer.id === issuerId) return i;
 		return -1;
@@ -95,6 +96,7 @@ export function computeVerdict(
 				retractions.push(n);
 				break;
 			case 'reinstatement': {
+				reinstatements.push(n);
 				const links = new Set(n.reinstates ?? []);
 				if (links.size > 0) {
 					// An explicit link clears exactly what it names, across issuers.
@@ -120,7 +122,7 @@ export function computeVerdict(
 				correction = n;
 				break;
 			case 'fact-check':
-				disputed = n.rating === 'false' || n.rating === 'misleading' ? n : undefined;
+				factCheckNegative = n.rating === 'false' || n.rating === 'misleading' ? n : undefined;
 				break;
 		}
 	}
@@ -152,6 +154,33 @@ export function computeVerdict(
 		return auth.registered && auth.inScope ? (auth.displayName ?? n.issuer.kind) : 'an unverified source';
 	};
 
+	// A reinstatement that could not clear a retraction of equal weight is a
+	// live disagreement, not a quiet win for either side.
+	const contradictions = retracted
+		? reinstatements.filter(
+				(i) =>
+					i.date >= retracted.date &&
+					i.issuer.id !== retracted.issuer.id &&
+					authority(i).tier === authority(retracted).tier &&
+					authority(i).inScope,
+			)
+		: [];
+	if (retracted && contradictions.length > 0) {
+		const evidenceLinks = [
+			...new Set([retracted.evidenceUrl, ...contradictions.map((i) => i.evidenceUrl)]),
+		];
+		const first = contradictions[0]!;
+		return {
+			...base,
+			verdict: 'caution',
+			disputed: true,
+			evidenceLinks,
+			summary:
+				`Disputed: ${by(retracted)} reports a ${retracted.kind} on ${retracted.date}, while ` +
+				`${by(first)} reports a reinstatement on ${first.date}. Evidence: ${evidenceLinks.join(' ')}`,
+		};
+	}
+
 	if (retracted) {
 		const word = retracted.kind === 'withdrawal' ? 'Withdrawn' : 'Retracted';
 		const reason = retracted.reason ? ` (${retracted.reason})` : '';
@@ -173,7 +202,7 @@ export function computeVerdict(
 
 	const cautions: string[] = [];
 	if (concern) cautions.push(`expression of concern on ${concern.date} per ${by(concern)}`);
-	if (disputed) cautions.push(`rated "${disputed.rating}" by ${by(disputed)} on ${disputed.date}`);
+	if (factCheckNegative) cautions.push(`rated "${factCheckNegative.rating}" by ${by(factCheckNegative)} on ${factCheckNegative.date}`);
 	if (correction) cautions.push(`corrected on ${correction.date}${latestReplacement ? '; cite the corrected version' : ''}`);
 	if (cautions.length > 0) {
 		const text = cautions.join('; ');

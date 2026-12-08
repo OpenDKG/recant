@@ -101,6 +101,10 @@ export interface SourceVerdict {
 	notices: Notice[];
 	/** How many independent source records agree. */
 	corroboration: Corroboration;
+	/** Active notices at the same weight disagree. */
+	disputed?: boolean;
+	/** Evidence for every notice in a dispute. */
+	evidenceLinks?: string[];
 	/** A claimed authority was found but it is not registered for this subject. */
 	outOfScope?: boolean;
 }

@@ -28,6 +28,7 @@ const base: NoticeInput = {
 const n = (over: Partial<NoticeInput> = {}) => createNotice({ ...base, ...over });
 const trusted = createTrustRegistry([
 	{ issuerId: 'issuer:press', tier: 'tier-1', scopes: ['global'], name: 'Publisher Payload' },
+	{ issuerId: 'issuer:other-press', tier: 'tier-1', scopes: ['global'], name: 'Another Press' },
 ]);
 
 test('a community reinstatement cannot clear a publisher retraction', () => {
@@ -153,7 +154,7 @@ test('equal-weight contradictory notices are disputed, not silently resolved', (
 			issuerName: 'Another Press',
 			evidenceUrl: 'https://doi.org/10.5555/reinstate.002',
 		}),
-	]) as SourceVerdictWithDispute;
+	], { trust: trusted }) as SourceVerdictWithDispute;
 	assert.equal(v.verdict, 'caution');
 	assert.equal(v.disputed, true);
 	assert.ok((v.evidenceLinks?.length ?? 0) >= 2);
