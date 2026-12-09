@@ -104,3 +104,13 @@ test('a failed Europe PMC request rejects with the HTTP status', async () => {
 	const fetchImpl = (async () => new Response('down', { status: 502 })) as typeof fetch;
 	await assert.rejects(importEuropePmc({ fetchImpl }), /Europe PMC search failed: HTTP 502/);
 });
+
+test('Europe PMC since adds a FIRST_PDATE lower bound', async () => {
+	const calls: string[] = [];
+	const fetchImpl = (async (url: string | URL) => {
+		calls.push(String(url));
+		return new Response(JSON.stringify({ resultList: { result: [] } }), { status: 200 });
+	}) as typeof fetch;
+	await fetchEuropePmcRecords({ fetchImpl, since: '2024-01-01', limit: 1 });
+	assert.match(calls[0]!, /FIRST_PDATE%3A%5B2024-01-01%20TO%203000-12-31%5D/);
+});

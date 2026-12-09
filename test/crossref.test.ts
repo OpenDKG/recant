@@ -88,3 +88,13 @@ test('a failed Crossref request rejects with the HTTP status', async () => {
 	const fetchImpl = (async () => new Response('down', { status: 500 })) as typeof fetch;
 	await assert.rejects(importCrossref({ fetchImpl }), /Crossref works request failed: HTTP 500/);
 });
+
+test('Crossref since adds from-created-date', async () => {
+	const calls: string[] = [];
+	const fetchImpl = (async (url: string | URL) => {
+		calls.push(String(url));
+		return new Response(JSON.stringify({ message: { items: [] } }), { status: 200 });
+	}) as typeof fetch;
+	await fetchCrossrefWorks({ fetchImpl, since: '2024-01-01', limit: 1 });
+	assert.match(calls[0]!, /filter=update-type%3Aretraction%2Cfrom-created-date%3A2024-01-01/);
+});

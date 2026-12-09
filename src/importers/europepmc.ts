@@ -41,6 +41,8 @@ export interface EuropePmcOptions {
 	baseUrl?: string;
 	query?: string;
 	limit?: number;
+	/** ISO date; adds a FIRST_PDATE lower bound for incremental sync. */
+	since?: string;
 }
 
 interface EuropePmcJson {
@@ -153,8 +155,11 @@ export async function fetchEuropePmcRecords(options: EuropePmcOptions = {}): Pro
 	const base = (options.baseUrl ?? 'https://www.ebi.ac.uk/europepmc/webservices/rest').replace(/\/$/, '');
 	const limit = Math.max(1, Math.min(100, options.limit ?? 25));
 	const query = options.query ?? 'PUB_TYPE:"Retraction Notice"';
+	const withSince = options.since
+		? `${query} AND FIRST_PDATE:[${options.since} TO 3000-12-31]`
+		: query;
 	const url =
-		`${base}/search?query=${encodeURIComponent(query)}` +
+		`${base}/search?query=${encodeURIComponent(withSince)}` +
 		`&format=json&resultType=core&pageSize=${limit}`;
 	const response = await fetchImpl(url);
 	if (!response.ok) throw new Error(`Europe PMC search failed: HTTP ${response.status}`);

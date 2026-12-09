@@ -102,3 +102,13 @@ test('a failed PubMed request rejects with the HTTP status', async () => {
 	const fetchImpl = (async () => new Response('down', { status: 503 })) as typeof fetch;
 	await assert.rejects(importPubmed({ fetchImpl }), /PubMed esearch failed: HTTP 503/);
 });
+
+test('PubMed since adds an Entrez date window', async () => {
+	const calls: string[] = [];
+	const fetchImpl = (async (url: string | URL) => {
+		calls.push(String(url));
+		return new Response(JSON.stringify({ esearchresult: { idlist: [] } }), { status: 200 });
+	}) as typeof fetch;
+	await importPubmed({ fetchImpl, since: '2024-01-01', limit: 1 });
+	assert.match(calls[0]!, /datetype=edat&mindate=2024\/01\/01&maxdate=/);
+});
