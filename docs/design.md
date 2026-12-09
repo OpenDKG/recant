@@ -160,7 +160,7 @@ All importers accept an injected `fetch`, and every test uses fixtures. Live cal
 
 ### Evaluation and release aids
 
-`test/eval/` replays a JSON case set through `computeVerdict` and reports precision, recall and false-positive rate; the synthetic set covers every verdict path. `recant doctor` checks local formats and counts. `recant snapshot --out <dir>` writes an unsigned manifest with counts and SHA-256 hashes of the notice and alias files; signing through evidence-kit is still external.
+`test/eval/` replays a JSON case set through `computeVerdict` and reports precision, recall and false-positive rate; the synthetic set covers every verdict path. `recant doctor` checks local formats and counts. `recant snapshot --out <dir>` writes a manifest with counts and SHA-256 hashes of the notice and alias files; `--sign-key` adds an Ed25519 detached signature over the exact manifest bytes, `recant snapshot keygen` creates the key pair and `recant snapshot verify` checks it with the embedded or a pinned `--public-key`. Pin the key out-of-band; a self-contained signature is tamper-evident but not authentic without a trusted key. Evidence-kit is a DKG Knowledge Asset verifier, not a manifest signer, and remains the tool for KA roots.
 
 `createRecantModule` is the read-only DKG-Wiki entry point: it imports `checkSources` directly and exposes a descriptor with `check_sources` only. There is no second MCP server and no write path.
 

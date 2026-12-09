@@ -160,8 +160,10 @@ node dist/src/cli.js sync pubmed --since 2026-12-01
 node dist/src/cli.js sync retraction-watch --file retraction_watch.csv
 node dist/src/cli.js sync status
 
-# Write an unsigned SHA-256 snapshot manifest
-node dist/src/cli.js snapshot --out snapshots/
+# Signed snapshot: Ed25519 key pair, detached signature, verify with pinned key
+node dist/src/cli.js snapshot keygen --out .recant/keys
+node dist/src/cli.js snapshot --out snapshots/ --sign-key .recant/keys/snapshot-private.pem
+node dist/src/cli.js snapshot verify snapshots/manifest.json --public-key .recant/keys/snapshot-public.pem
 ```
 
 Every verdict now carries `coverage` (sources, per-source `sourceSync` with
@@ -176,6 +178,11 @@ library-only DKG-Wiki adapter: no second server, no write tool.
 Incremental sync stores one cursor per source, an append-only run log and the
 quarantine reason list. `--limit` does not advance the cursor; `--dry-run`
 writes nothing; Retraction Watch uses the file's mtime+size as its cursor.
+
+Snapshots are SHA-256 manifests. `--sign-key` adds an Ed25519 detached signature
+over the exact manifest bytes; `snapshot verify` accepts the embedded key or a
+pinned `--public-key`. Pin the public key out-of-band for authenticity.
+Evidence-kit remains a DKG Knowledge Asset verifier, not a manifest signer.
 
 ### Use it from an AI agent (MCP)
 
