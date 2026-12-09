@@ -4,6 +4,8 @@
 
 > [!NOTE]
 > **Status: Idea / Working Draft, v0.1.1 prototype.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, Retraction Watch importer and MCP server work and are covered by 66 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+>
+> **Upgrading from 0.1.0:** notice ids changed. Delete `.recant/` and re-import your sources; old DKG Knowledge Assets without an issuer id are rejected.
 
 ---
 
