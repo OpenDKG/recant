@@ -14,4 +14,5 @@ export { handleMessage, serveStdio, PROTOCOL_VERSION } from './mcp.js';
 export { importRetractionWatch, importRetractionWatchStream } from './importers/retraction-watch.js';
 export { importPubmed, parsePubmedXml } from './importers/pubmed.js';
 export { importEuropePmc, parseEuropePmcResults } from './importers/europepmc.js';
+export { importCrossref, kindForUpdateType } from './importers/crossref.js';
 export { parseCsv, parseCsvStream } from './importers/csv.js';
