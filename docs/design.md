@@ -144,7 +144,7 @@ Every `SourceVerdict` carries `coverage`: the backend plus import sources that c
 
 - **Retraction Watch**: streamed CSV, URLS evidence fallback, DOI–PMID aliases.
 - **PubMed**: E-utilities `Retraction Notice` via `CommentsCorrections RefType="RetractionOf"`; a `Retracted Publication` is only used when its notice is in the same batch, so the paper date never becomes the notice date.
-- **Europe PMC**: alias enrichment from `commentCorrectionList`; no invented notice dates.
+- **Europe PMC**: `Retraction of` records become dated notices; `Retraction in` and mixed records provide PMID–DOI aliases, never an invented notice date.
 - **Crossref**: `update-to` notice records; update types are normalised and an unknown value throws.
 - **OpenAlex**: alias enrichment and pulled-work count with `include_pulled=true`; never a notice, because `is_retracted` collapses kinds.
 
