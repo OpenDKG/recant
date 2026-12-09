@@ -13,6 +13,7 @@ export * from './doctor.js';
 export * from './snapshot.js';
 export * from './config.js';
 export { handleMessage, serveStdio, PROTOCOL_VERSION } from './mcp.js';
+export * from './workspace.js';
 export { importRetractionWatch, importRetractionWatchStream } from './importers/retraction-watch.js';
 export { importPubmed, parsePubmedXml } from './importers/pubmed.js';
 export { importEuropePmc, parseEuropePmcResults } from './importers/europepmc.js';

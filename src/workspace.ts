@@ -1,0 +1,42 @@
+import { checkSources as runCheckSources, type CheckRequest, type CheckResult } from './check.js';
+import { trustFromEnv } from './config.js';
+import { LocalRegister, type Register } from './register.js';
+import type { TrustRegistry } from './trust.js';
+
+/**
+ * Library-only integration point for DKG-Wiki. Recant enters the Workspace as
+ * a module that imports checkSources directly; there is no second daemon, no
+ * Streamable HTTP server and no write tool. The descriptor is safe to render
+ * in the Workspace's existing MCP hub.
+ */
+export const RECANT_WORKSPACE_MODULE = {
+	name: 'recant',
+	title: 'Recant retraction register',
+	version: '0.1.1',
+	transport: 'in-process',
+	readOnly: true,
+	tools: ['check_sources'],
+	writes: [],
+} as const;
+
+export interface RecantWorkspaceOptions {
+	store?: string;
+	register?: Register;
+	trust?: TrustRegistry;
+}
+
+export interface RecantWorkspaceModule {
+	descriptor: typeof RECANT_WORKSPACE_MODULE;
+	checkSources(request: CheckRequest): Promise<CheckResult>;
+}
+
+export function createRecantModule(options: RecantWorkspaceOptions = {}): RecantWorkspaceModule {
+	const register = options.register ?? new LocalRegister(options.store ?? '.recant/notices.jsonl');
+	return {
+		descriptor: RECANT_WORKSPACE_MODULE,
+		async checkSources(request: CheckRequest): Promise<CheckResult> {
+			const trust = options.trust ?? (await trustFromEnv());
+			return runCheckSources(register, request, { trust });
+		},
+	};
+}
