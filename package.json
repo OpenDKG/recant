@@ -2,6 +2,13 @@
   "name": "@opendkg/recant",
   "version": "0.1.1",
   "description": "A shared register of retractions, corrections and fact-check notices that AI agents can check before citing a source. Optional OriginTrail DKG V10 backend.",
+  "author": "hottogo (https://github.com/hottogo)",
+  "contributors": [
+    {
+      "name": "a-51-50",
+      "url": "https://github.com/a-51-50"
+    }
+  ],
   "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"

@@ -203,6 +203,10 @@ docs/
   roadmap.md          what's next
 ```
 
+## Origins and credits
+
+Recant was created by [hottogo](https://github.com/hottogo) (OpenDKG community), who wrote the original brief, design and v0.1.0 prototype. The v0.1.1 trust and correctness work was implemented by [a-51-50](https://github.com/a-51-50).
+
 ## Contributing
 
 Contributions follow the OpenDKG organisation defaults in [OpenDKG/.github](https://github.com/OpenDKG/.github): the Contributor Agreement, DCO sign-off (`git commit -s`), and pull requests reviewed by a maintainer. Please open an issue before starting large changes.
