@@ -1,0 +1,47 @@
+# Scale and live validation
+
+Run on 2026-12-09 from the `main` tree at 0.3.x, Node 24.14.1 on Windows,
+local SSD, SQLite WAL. The live importers were called with `--dry-run`, so
+nothing was written to the register.
+
+## Live sources
+
+| Source | Requested | Notices | Aliases | Skipped | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| PubMed | 200 | 198 | 0 | 2 | Two Retraction Notice records had no `RetractionOf` link; skipped rather than guessed. |
+| Europe PMC | 100 | 98 | 100 | 0 | `Retraction of` records produce dated notices; the same records also yield PMID–DOI aliases. |
+| Crossref | 100 | 101 | 0 | 0 | One work can point at more than one target; every update-to was imported. |
+| OpenAlex | 100 | 0 | 86 | 14 | Alias-only by design; 14 works had no usable DOI+PMID pair. |
+
+These are shape checks, not a recall claim. The real 1,050-case gold set is in
+[`evaluation.md`](evaluation.md).
+
+## SQLite benchmark
+
+Synthetic unique retraction notices, `SqliteRegister.recordMany` in batches of
+1,000, then the real `checkSources` path with 100 identifiers:
+
+| Metric | 200,000 notices |
+| --- | ---: |
+| Record time | 499.9 s (~400 notices/s) |
+| Database size (db + WAL) | 166.7 MB |
+| check p50 | 6.82 ms |
+| check p95 | 15.25 ms |
+| check p99 | 15.82 ms |
+| check max | 15.82 ms |
+
+The handoff's aspirational target was a p99 below 5 ms. The measured p99 is
+about 16 ms for 100 identifiers at 200k notices, which is usable for an agent
+check but does not meet that target. The import path is also slower than the
+target for a full rebuild. Candidate follow-ups: one multi-row INSERT per
+batch instead of one statement per notice, `PRAGMA synchronous=NORMAL`, and a
+covering read query that avoids fetching the full JSON body until a verdict
+needs it. None of these change the data model.
+
+## Reproduce
+
+```bash
+npm run build
+node dist/test/eval/real.js /path/to/retraction_watch.csv .recant/eval
+npm run bench:sqlite -- 200000 100
+```

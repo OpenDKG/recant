@@ -169,8 +169,9 @@ last sync and cursor, lastSyncedAt, entityType, venueInCoverage, outOfScope),
 and every retraction carries an explain trace.
 The gold-set harness lives in `test/eval/`; the local 1,050-case run is
 documented in [docs/evaluation.md](docs/evaluation.md) with 100% precision and
-recall. `createRecantModule` is the library-only DKG-Wiki adapter: no second
-server, no write tool.
+recall. Scale and live-source numbers are in
+[docs/performance.md](docs/performance.md). `createRecantModule` is the
+library-only DKG-Wiki adapter: no second server, no write tool.
 
 Incremental sync stores one cursor per source, an append-only run log and the
 quarantine reason list. `--limit` does not advance the cursor; `--dry-run`

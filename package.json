@@ -40,6 +40,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
     "eval:real": "npm run build && node dist/test/eval/real.js",
+    "bench:sqlite": "npm run build && node dist/test/bench/sqlite.js",
     "prepack": "npm run build"
   },
   "engines": {
