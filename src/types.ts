@@ -8,6 +8,8 @@
  * deletes an earlier one.
  */
 
+import type { TrustTier } from './trust.js';
+
 export const NOTICE_KINDS = [
 	'retraction',
 	'correction',
@@ -123,6 +125,40 @@ export interface Corroboration {
 	issuers: string[];
 }
 
+/** Why a considered notice did, or did not, change the verdict. */
+export const TRACE_EFFECTS = ['active', 'cleared', 'superseded', 'recorded'] as const;
+export type TraceEffect = (typeof TRACE_EFFECTS)[number];
+
+/** The scope decision the local trust registry made for one notice. */
+export interface TraceAuthority {
+	tier: TrustTier;
+	registered: boolean;
+	inScope: boolean;
+}
+
+export interface TraceEntry {
+	noticeId: string;
+	kind: NoticeKind;
+	date: string;
+	issuerId: string;
+	effect: TraceEffect;
+	/** The reinstatement that cleared this notice, when `effect` is `cleared`. */
+	clearedBy?: string;
+	/** The later notice of the same kind that replaced this one, when `superseded`. */
+	supersededBy?: string;
+	authority: TraceAuthority;
+}
+
+/** How a verdict was reached, for `recant explain`. */
+export interface VerdictTrace {
+	/** Every notice considered, oldest first. */
+	considered: TraceEntry[];
+	/** Set when the subject reached a notice through a `same-work` alias. */
+	alias?: { from: string; to: string; kind: AliasKind };
+	/** The notice that decides the verdict, with the authority it carried. */
+	active?: { noticeId: string; tier: TrustTier; inScope: boolean };
+}
+
 export interface SourceVerdict {
 	subject: string;
 	verdict: Verdict;
@@ -142,4 +178,6 @@ export interface SourceVerdict {
 	evidenceLinks?: string[];
 	/** A claimed authority was found but it is not registered for this subject. */
 	outOfScope?: boolean;
+	/** Step-by-step reasoning behind the verdict. */
+	trace: VerdictTrace;
 }

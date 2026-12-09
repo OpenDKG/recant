@@ -12,6 +12,7 @@ const result: CheckResult = {
 			summary: 'Earlier notices exist but none is currently in effect.',
 			notices: [],
 			corroboration: { observations: 0, independent: 0, issuers: [] },
+			trace: { considered: [] },
 			input: { scheme: 'doi', value: '10.5555/hist', iri: 'https://doi.org/10.5555/hist' },
 		},
 		{
@@ -20,6 +21,7 @@ const result: CheckResult = {
 			summary: 'No notices recorded for this source. That is not the same as verified.',
 			notices: [],
 			corroboration: { observations: 0, independent: 0, issuers: [] },
+			trace: { considered: [] },
 			input: { scheme: 'doi', value: '10.5555/none', iri: 'https://doi.org/10.5555/none' },
 		},
 	],

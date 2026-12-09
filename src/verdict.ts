@@ -1,5 +1,14 @@
 import { authorityOf, emptyTrustRegistry, TIER_WEIGHT, type TrustRegistry } from './trust.js';
-import type { Alias, Corroboration, IssuerKind, Notice, SourceVerdict } from './types.js';
+import type {
+	Alias,
+	Corroboration,
+	IssuerKind,
+	Notice,
+	SourceVerdict,
+	TraceEffect,
+	TraceEntry,
+	VerdictTrace,
+} from './types.js';
 
 /**
  * How much weight a notice carries depends on who issued it. A retraction
@@ -85,15 +94,20 @@ export function computeVerdict(
 			summary: 'No notices recorded for this source. That is not the same as verified.',
 			notices: [],
 			corroboration: { observations: 0, independent: 0, issuers: [] },
+			trace: { considered: [] },
 		};
 	}
 
 	let concern: Notice | undefined;
 	let correction: Notice | undefined;
-	let factCheckNegative: Notice | undefined;
+	let factCheck: Notice | undefined;
 	const retractions: Notice[] = [];
 	const concerns: Notice[] = [];
 	const reinstatements: Notice[] = [];
+	/** Which reinstatement cleared a notice, keyed by the cleared notice id. */
+	const clearedBy = new Map<string, string>();
+	/** Which later notice of the same kind replaced a notice, keyed by the replaced notice id. */
+	const supersededBy = new Map<string, string>();
 	const lastIndex = (list: Notice[], issuerId: string): number => {
 		for (let i = list.length - 1; i >= 0; i--) if (list[i]!.issuer.id === issuerId) return i;
 		return -1;
@@ -111,17 +125,29 @@ export function computeVerdict(
 				if (links.size > 0) {
 					// An explicit link clears exactly what it names, across issuers.
 					for (let i = retractions.length - 1; i >= 0; i--) {
-						if (links.has(retractions[i]!.id)) retractions.splice(i, 1);
+						if (links.has(retractions[i]!.id)) {
+							clearedBy.set(retractions[i]!.id, n.id);
+							retractions.splice(i, 1);
+						}
 					}
 					for (let i = concerns.length - 1; i >= 0; i--) {
-						if (links.has(concerns[i]!.id)) concerns.splice(i, 1);
+						if (links.has(concerns[i]!.id)) {
+							clearedBy.set(concerns[i]!.id, n.id);
+							concerns.splice(i, 1);
+						}
 					}
 				} else {
 					// Absent a link, clear only the latest preceding notice from the same issuer.
 					const r = lastIndex(retractions, n.issuer.id);
-					if (r >= 0) retractions.splice(r, 1);
+					if (r >= 0) {
+						clearedBy.set(retractions[r]!.id, n.id);
+						retractions.splice(r, 1);
+					}
 					const c = lastIndex(concerns, n.issuer.id);
-					if (c >= 0) concerns.splice(c, 1);
+					if (c >= 0) {
+						clearedBy.set(concerns[c]!.id, n.id);
+						concerns.splice(c, 1);
+					}
 				}
 				break;
 			}
@@ -129,13 +155,20 @@ export function computeVerdict(
 				concerns.push(n);
 				break;
 			case 'correction':
+				if (correction) supersededBy.set(correction.id, n.id);
 				correction = n;
 				break;
 			case 'fact-check':
-				factCheckNegative = n.rating === 'false' || n.rating === 'misleading' ? n : undefined;
+				// The last fact check wins; a later mixed or true rating clears a negative one.
+				if (factCheck) supersededBy.set(factCheck.id, n.id);
+				factCheck = n;
 				break;
 		}
 	}
+	const factCheckNegative =
+		factCheck && (factCheck.rating === 'false' || factCheck.rating === 'misleading')
+			? factCheck
+			: undefined;
 
 	const rank = (n: Notice): number => TIER_WEIGHT[authorityOf(n, trust).tier];
 	const strongest = (list: Notice[]): Notice | undefined =>
@@ -153,14 +186,6 @@ export function computeVerdict(
 	const authority = (n: Notice) => authorityOf(n, trust);
 	const outOfScope = relevant.some((n) => authority(n).outOfScope);
 	const viaAlias = relevant.find((n) => aliasIris.has(n.subject));
-	const base = {
-		subject,
-		notices: relevant,
-		corroboration: corroborationOf(relevant),
-		...(latestReplacement ? { citeInstead: latestReplacement } : {}),
-		...(viaAlias ? { matchedViaAlias: { iri: viaAlias.subject, kind: 'same-work' as const } } : {}),
-		...(outOfScope ? { outOfScope: true } : {}),
-	};
 	const by = (n: Notice) => {
 		const auth = authority(n);
 		return auth.registered && auth.inScope ? (auth.displayName ?? n.issuer.kind) : 'an unverified source';
@@ -177,6 +202,62 @@ export function computeVerdict(
 					authority(i).inScope,
 			)
 		: [];
+
+	// Everything still standing is active, including both sides of a dispute.
+	const active = new Set<string>([
+		...retractions.map((n) => n.id),
+		...concerns.map((n) => n.id),
+		...(correction ? [correction.id] : []),
+		...(factCheckNegative ? [factCheckNegative.id] : []),
+		...contradictions.map((n) => n.id),
+	]);
+	const deciding = retracted ?? concern ?? factCheckNegative ?? correction;
+	const considered: TraceEntry[] = relevant.map((n) => {
+		const auth = authority(n);
+		const cleared = clearedBy.get(n.id);
+		const superseded = supersededBy.get(n.id);
+		const effect: TraceEffect = cleared
+			? 'cleared'
+			: superseded
+				? 'superseded'
+				: active.has(n.id)
+					? 'active'
+					: 'recorded';
+		return {
+			noticeId: n.id,
+			kind: n.kind,
+			date: n.date,
+			issuerId: n.issuer.id,
+			effect,
+			...(cleared ? { clearedBy: cleared } : {}),
+			...(superseded ? { supersededBy: superseded } : {}),
+			authority: { tier: auth.tier, registered: auth.registered, inScope: auth.inScope },
+		};
+	});
+	const decidingAuthority = deciding ? authority(deciding) : undefined;
+	const trace: VerdictTrace = {
+		considered,
+		...(viaAlias ? { alias: { from: subject, to: viaAlias.subject, kind: 'same-work' as const } } : {}),
+		...(deciding && decidingAuthority
+			? {
+					active: {
+						noticeId: deciding.id,
+						tier: decidingAuthority.tier,
+						inScope: decidingAuthority.inScope,
+					},
+				}
+			: {}),
+	};
+	const base = {
+		subject,
+		notices: relevant,
+		corroboration: corroborationOf(relevant),
+		...(latestReplacement ? { citeInstead: latestReplacement } : {}),
+		...(viaAlias ? { matchedViaAlias: { iri: viaAlias.subject, kind: 'same-work' as const } } : {}),
+		...(outOfScope ? { outOfScope: true } : {}),
+		trace,
+	};
+
 	if (retracted && contradictions.length > 0) {
 		const evidenceLinks = [
 			...new Set([retracted.evidenceUrl, ...contradictions.map((i) => i.evidenceUrl)]),

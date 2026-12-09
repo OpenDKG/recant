@@ -7,6 +7,7 @@ export * from './rdf.js';
 export * from './dkg.js';
 export * from './register.js';
 export * from './check.js';
+export * from './explain.js';
 export * from './config.js';
 export { handleMessage, serveStdio, PROTOCOL_VERSION } from './mcp.js';
 export { importRetractionWatch, importRetractionWatchStream } from './importers/retraction-watch.js';

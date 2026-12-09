@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { checkSources, formatCheck } from './check.js';
 import { registerFromEnv, trustFromEnv, trustPathFromEnv } from './config.js';
+import { formatExplain } from './explain.js';
 import { resolveIssuerId } from './identity.js';
 import { importRetractionWatchStream } from './importers/retraction-watch.js';
 import { serveStdio } from './mcp.js';
@@ -14,6 +15,7 @@ const HELP = `recant: check sources against a shared register of retractions and
 
 Usage:
   recant check [--json] <text or identifiers...>   (or pipe text on stdin)
+  recant explain <identifier> [--json]              (show how a verdict was reached)
   recant add --subject <id> --kind <kind> --date YYYY-MM-DD --evidence <url>
              --issuer <issuer-kind> [--issuer-id <id>] [--issuer-name <name>]
              [--issn <issn>] [--reason <text>]
@@ -107,6 +109,27 @@ async function main(argv: string[]): Promise<number> {
 		const result = await checkSources(registerFromEnv(), { text }, { trust: await trustFromEnv() });
 		console.log(values.json ? JSON.stringify(result, null, 2) : formatCheck(result));
 		return result.results.some((r) => r.verdict === 'do-not-cite') ? 1 : 0;
+	}
+
+	if (command === 'explain') {
+		const { values, positionals } = parseArgs({
+			args: rest,
+			options: { json: { type: 'boolean', default: false } },
+			allowPositionals: true,
+		});
+		const raw = positionals[0];
+		if (!raw) {
+			console.error('Usage: recant explain <identifier> [--json]');
+			return 2;
+		}
+		const result = await checkSources(registerFromEnv(), { identifiers: [raw] }, { trust: await trustFromEnv() });
+		const explained = result.results[0];
+		if (!explained) {
+			console.error(`Could not read "${raw}" as a DOI, arXiv id, PubMed id or URL.`);
+			return 2;
+		}
+		console.log(values.json ? JSON.stringify(explained, null, 2) : formatExplain(explained));
+		return 0;
 	}
 
 	if (command === 'add') {
