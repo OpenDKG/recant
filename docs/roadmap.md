@@ -18,8 +18,8 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [x] `recant explain`, coverage metadata, `recant doctor` and `recant snapshot`.
 - [x] Gold-set harness with a synthetic set and CSV export.
 - [x] Library-only DKG-Wiki adapter (`createRecantModule`).
-- [ ] Live API validation against PubMed, Europe PMC, Crossref and OpenAlex.
-- [ ] The real 500 retractions + 500 controls + 50 adversarial gold set and published precision/recall.
+- [x] Live API smoke validation against PubMed, Europe PMC, Crossref and OpenAlex at `--limit 2`.
+- [x] The real 500 retractions + 500 controls + 50 adversarial gold set, run locally; see [evaluation.md](evaluation.md).
 
 ## v0.2: make it real on the DKG
 

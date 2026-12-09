@@ -42,9 +42,18 @@ a disputed pair and a same-work alias; `eval.test.ts` runs it as part of
 `not-in-register`. `disputed` is optional; when present the result must match.
 `aliases` is optional.
 
-## The real set
+## Real run
 
-The planned 500 known retractions + 500 clean controls + 50 adversarial cases
-is data, not code: add them in this shape and run `npm test`. The release
-targets are at least 95% recall on the retraction set and at most 1% false
-positives on controls. Results can be exported with `evalToCsv(report)`.
+`real.ts` is a script, not part of `npm test` (it needs the Retraction Watch
+CSV and network access for PubMed controls). It builds 500 RW retractions, 500
+PubMed controls, 12 synthetic cases, up to 28 quarantined RW rows and up to 10
+real alias cases, then writes `report.json`, `report.csv` and `summary.md`.
+
+```bash
+npm run build
+node dist/test/eval/real.js /path/to/retraction_watch.csv .recant/eval
+```
+
+The local run on 2026-12-09 produced 1,050 cases with 100% precision, 100%
+recall and a 0% false-positive rate. See `docs/evaluation.md`.
+

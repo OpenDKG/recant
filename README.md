@@ -156,9 +156,10 @@ node dist/src/cli.js snapshot --out snapshots/
 
 Every verdict now carries `coverage` (sources, lastSyncedAt, entityType,
 venueInCoverage, outOfScope), and every retraction carries an explain trace.
-The gold-set harness lives in `test/eval/`; the real 500 + 500 + 50 cases can
-be added without code changes. `createRecantModule` is the library-only
-DKG-Wiki adapter: no second server, no write tool.
+The gold-set harness lives in `test/eval/`; the local 1,050-case run is
+documented in [docs/evaluation.md](docs/evaluation.md) with 100% precision and
+recall. `createRecantModule` is the library-only DKG-Wiki adapter: no second
+server, no write tool.
 
 ### Use it from an AI agent (MCP)
 

@@ -39,6 +39,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "eval:real": "npm run build && node dist/test/eval/real.js",
     "prepack": "npm run build"
   },
   "engines": {
