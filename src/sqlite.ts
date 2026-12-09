@@ -53,6 +53,7 @@ export class SqliteRegister implements Register {
 		const db = new sqlite.DatabaseSync(path);
 		try {
 			db.exec('PRAGMA journal_mode = WAL;');
+			db.exec('PRAGMA synchronous = NORMAL;');
 			db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
 			const row = db.prepare('SELECT value FROM meta WHERE key = ?').get('format') as
 				| { value?: string }
@@ -141,50 +142,71 @@ export class SqliteRegister implements Register {
 	async recordMany(notices: readonly Notice[]): Promise<RecordBatchResult> {
 		const counts: RecordBatchResult = { recorded: 0, replaced: 0, duplicates: 0 };
 		if (notices.length === 0) return counts;
-		const select = this.db.prepare('SELECT body FROM notices WHERE id = ?');
-		const insert = this.db.prepare(
-			`INSERT OR IGNORE INTO notices
-			 (id, subject, kind, date, evidence_url, issuer_kind, issuer_id, recorded_at, body)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		);
 		const update = this.db.prepare(
 			'UPDATE notices SET kind = ?, issuer_kind = ?, recorded_at = ?, body = ? WHERE id = ?',
 		);
+		// 100 rows x 9 columns stays under SQLite's default 999 bind variables.
+		const CHUNK = 100;
 		this.db.exec('BEGIN');
 		try {
-			for (const notice of notices) {
-				const inserted = insert.run(
-					notice.id,
-					notice.subject,
-					notice.kind,
-					notice.date,
-					notice.evidenceUrl,
-					notice.issuer.kind,
-					notice.issuer.id,
-					notice.recordedAt,
-					JSON.stringify(notice),
-				);
-				if (Number(inserted.changes) === 1) {
-					counts.recorded++;
+			for (let i = 0; i < notices.length; i += CHUNK) {
+				const chunk = notices.slice(i, i + CHUNK);
+				const ids = chunk.map((notice) => notice.id);
+				if (new Set(ids).size !== ids.length) {
+					// Preserve sequential collision semantics when one chunk names the same id twice.
+					for (const notice of chunk) {
+						const result = await this.record(notice);
+						if (result.status === 'duplicate') counts.duplicates++;
+						else if (result.status === 'replaced') counts.replaced++;
+						else counts.recorded++;
+					}
 					continue;
 				}
-				const existing = select.get(notice.id) as { body: string } | undefined;
-				if (!existing) {
-					// The row was ignored for a non-id constraint; surface it rather than lose it.
-					throw new Error(`SQLite refused notice ${notice.id}`);
+				const existingRows = this.db
+					.prepare(`SELECT id, body FROM notices WHERE id IN (${placeholders(ids.length)})`)
+					.all(...ids) as Array<{ id: string; body: string }>;
+				const existing = new Map(existingRows.map((row) => [row.id, row.body]));
+				const fresh = chunk.filter((notice) => !existing.has(notice.id));
+				if (fresh.length > 0) {
+					const rows = fresh.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+					const insert = this.db.prepare(
+						`INSERT OR IGNORE INTO notices
+						 (id, subject, kind, date, evidence_url, issuer_kind, issuer_id, recorded_at, body)
+						 VALUES ${rows}`,
+					);
+					const params = fresh.flatMap((notice) => [
+						notice.id,
+						notice.subject,
+						notice.kind,
+						notice.date,
+						notice.evidenceUrl,
+						notice.issuer.kind,
+						notice.issuer.id,
+						notice.recordedAt,
+						JSON.stringify(notice),
+					]);
+					const result = insert.run(...params);
+					if (Number(result.changes) !== fresh.length) {
+						throw new Error('SQLite batch insert was partially ignored; retry the batch');
+					}
+					counts.recorded += fresh.length;
 				}
-				let previous: Notice;
-				try {
-					previous = JSON.parse(existing.body) as Notice;
-				} catch {
-					previous = notice;
+				for (const notice of chunk) {
+					const body = existing.get(notice.id);
+					if (body === undefined) continue;
+					let previous: Notice;
+					try {
+						previous = JSON.parse(body) as Notice;
+					} catch {
+						previous = notice;
+					}
+					if (!stronger(notice, previous)) {
+						counts.duplicates++;
+						continue;
+					}
+					update.run(notice.kind, notice.issuer.kind, notice.recordedAt, JSON.stringify(notice), notice.id);
+					counts.replaced++;
 				}
-				if (!stronger(notice, previous)) {
-					counts.duplicates++;
-					continue;
-				}
-				update.run(notice.kind, notice.issuer.kind, notice.recordedAt, JSON.stringify(notice), notice.id);
-				counts.replaced++;
 			}
 			this.db.exec('COMMIT');
 		} catch (error) {

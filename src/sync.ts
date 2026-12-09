@@ -219,6 +219,7 @@ export class SqliteSyncStore implements SyncStore {
 		const db = new sqlite.DatabaseSync(path);
 		try {
 			db.exec('PRAGMA journal_mode = WAL;');
+			db.exec('PRAGMA synchronous = NORMAL;');
 			db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
 			const row = db.prepare('SELECT value FROM meta WHERE key = ?').get('sync_format') as
 				| { value?: string }

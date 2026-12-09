@@ -23,20 +23,21 @@ Synthetic unique retraction notices, `SqliteRegister.recordMany` in batches of
 
 | Metric | 200,000 notices |
 | --- | ---: |
-| Record time | 499.9 s (~400 notices/s) |
+| Record time | 482.5 s (~414 notices/s) |
 | Database size (db + WAL) | 166.7 MB |
-| check p50 | 6.82 ms |
-| check p95 | 15.25 ms |
-| check p99 | 15.82 ms |
-| check max | 15.82 ms |
+| check p50 | 2.82 ms |
+| check p95 | 5.52 ms |
+| check p99 | 14.87 ms |
+| check max | 14.87 ms |
 
-The handoff's aspirational target was a p99 below 5 ms. The measured p99 is
-about 16 ms for 100 identifiers at 200k notices, which is usable for an agent
-check but does not meet that target. The import path is also slower than the
-target for a full rebuild. Candidate follow-ups: one multi-row INSERT per
-batch instead of one statement per notice, `PRAGMA synchronous=NORMAL`, and a
-covering read query that avoids fetching the full JSON body until a verdict
-needs it. None of these change the data model.
+The handoff's aspirational target was a p99 below 5 ms. Multi-row INSERT
+chunks and `PRAGMA synchronous=NORMAL` improved p50/p95, but the measured p99
+is still about 15 ms for 100 identifiers at 200k notices. The import path is
+also still around 414 notices/s; a full 68k Retraction Watch rebuild is a few
+minutes. Candidate follow-ups: larger multi-row statements within SQLite's
+bind limit, a covering read query that avoids fetching the full JSON body until
+a verdict needs it, and a persistent read connection. None of these change the
+data model.
 
 ## Reproduce
 
