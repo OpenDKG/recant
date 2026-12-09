@@ -150,6 +150,11 @@ node dist/src/cli.js import openalex --fixture openalex.json
 # Explain a verdict, including cleared notices and scope decisions
 node dist/src/cli.js explain 10.5555/orig.0001
 
+# Incremental sync: cursor, run log and quarantine
+node dist/src/cli.js sync pubmed --since 2026-12-01
+node dist/src/cli.js sync retraction-watch --file retraction_watch.csv
+node dist/src/cli.js sync status
+
 # Write an unsigned SHA-256 snapshot manifest
 node dist/src/cli.js snapshot --out snapshots/
 ```
@@ -160,6 +165,10 @@ The gold-set harness lives in `test/eval/`; the local 1,050-case run is
 documented in [docs/evaluation.md](docs/evaluation.md) with 100% precision and
 recall. `createRecantModule` is the library-only DKG-Wiki adapter: no second
 server, no write tool.
+
+Incremental sync stores one cursor per source, an append-only run log and the
+quarantine reason list. `--limit` does not advance the cursor; `--dry-run`
+writes nothing; Retraction Watch uses the file's mtime+size as its cursor.
 
 ### Use it from an AI agent (MCP)
 
@@ -191,6 +200,7 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 | `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |
 | `DKG_AGENT_ADDRESS` | — | Optional agent address |
 | `RECANT_TRUST` | `.recant/trust.json` | Local trust registry |
+| `RECANT_SYNC` | `.recant/sync` | Sync cursor/runs/quarantine base path (local backend) |
 | `RECANT_IDENTITY` | `.recant/identity.json` | Local issuer id for manual notices |
 | `RECANT_ISSUER_ID` | — | Override the identity file (CI, shared team identity) |
 | `PUBMED_API_KEY` | — | Optional PubMed E-utilities key (higher rate limit) |
@@ -231,6 +241,7 @@ src/
   explain.ts          verdict trace and recant explain
   doctor.ts           local format and count checks
   snapshot.ts         unsigned SHA-256 snapshot manifest
+  sync.ts             cursors, ingest runs, quarantine, since-aware runSync
   workspace.ts        library-only DKG-Wiki adapter
   mcp.ts              stdio MCP server (read-only)
   cli.ts              recant CLI

@@ -140,6 +140,12 @@ Every `SourceVerdict` carries `coverage`: the backend plus import sources that c
 
 `RECANT_BACKEND=local` is the JSONL default. `RECANT_BACKEND=sqlite` uses `RECANT_DB` (default `.recant/notices.sqlite`) through a lazily loaded `node:sqlite` `DatabaseSync`: full notices are stored as JSON in `body` with indexed subject/issuer columns, aliases have their own table, and WAL is enabled. The schema version lives in `meta`; an unknown version is rejected with the delete-and-re-import rule. `node:sqlite` is not required unless the SQLite backend is selected, so Node 22 JSONL installs keep working.
 
+### Incremental sync
+
+`recant sync <source>` uses a per-source cursor from `SyncStore`: local files `RECANT_SYNC.json`, `.runs.jsonl` and `.quarantine.jsonl`, or SQLite `sync_cursors`, `ingest_runs` and `quarantine` tables. Each run records start/finish, cursor before/after, notice/alias/quarantine counts and an error when the importer fails.
+
+API cursors map to the source's own filter: PubMed `datetype=edat` with mindate/maxdate, Europe PMC `FIRST_PDATE`, Crossref `from-created-date`, OpenAlex `from_updated_date`. Retraction Watch is a file, so its cursor is `mtimeMs:size`; an unchanged file is skipped unless `--force`. `--limit` deliberately leaves the cursor unchanged so the next run continues; `--dry-run` writes no cursor, run or quarantine. The quarantine log stores only the record number and reason, never the source row.
+
 ### Importers
 
 - **Retraction Watch**: streamed CSV, URLS evidence fallback, DOI–PMID aliases.
