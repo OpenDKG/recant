@@ -1,8 +1,16 @@
 import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { mkdirSync } from 'node:fs';
+import { createReadStream, mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { importCrossref } from './importers/crossref.js';
+import { importEuropePmc } from './importers/europepmc.js';
+import { importOpenAlex } from './importers/openalex.js';
+import { importPubmed } from './importers/pubmed.js';
+import { importRetractionWatchStream } from './importers/retraction-watch.js';
+import type { Register } from './register.js';
 import { loadSqliteModule } from './sqlite.js';
+import type { Alias, Notice } from './types.js';
 
 /**
  * Incremental sync state: one cursor per source, an append-only run log, and
@@ -389,4 +397,252 @@ export function syncStoreFromEnv(env: NodeJS.ProcessEnv = process.env): SyncStor
 	if (backend === 'sqlite') return SqliteSyncStore.openSync(env.RECANT_DB ?? '.recant/notices.sqlite');
 	if (backend === 'local') return new LocalSyncStore(env.RECANT_SYNC ?? '.recant/sync');
 	throw new Error('incremental sync needs RECANT_BACKEND=local or sqlite; DKG sync state is not implemented yet');
+}
+
+const SYNC_SOURCES = new Set([
+	'retraction-watch',
+	'pubmed',
+	'europepmc',
+	'crossref',
+	'openalex',
+]);
+
+export interface SyncOptions {
+	source: string;
+	register: Register;
+	syncStore: SyncStore;
+	since?: string;
+	force?: boolean;
+	limit?: number;
+	query?: string;
+	baseUrl?: string;
+	apiKey?: string;
+	mailto?: string;
+	/** Retraction Watch CSV path; required for that source. */
+	file?: string;
+	dryRun?: boolean;
+	recordedBy?: string;
+	fetchImpl?: typeof fetch;
+	now?: () => Date;
+}
+
+export interface SyncReport {
+	source: string;
+	runId: string;
+	since?: string;
+	cursorBefore?: string;
+	cursorAfter?: string;
+	cursorAdvanced: boolean;
+	dryRun: boolean;
+	notices: number;
+	recorded: number;
+	replaced: number;
+	duplicates: number;
+	aliases: number;
+	aliasesStored: number;
+	quarantined: number;
+	firstQuarantined: { record: number; reason: string }[];
+	/** Set when the source was unchanged and no import was attempted. */
+	skipped?: string;
+}
+
+interface ImportedReport {
+	notices: Notice[];
+	aliases: Alias[];
+	skipped: { record: number; reason: string }[];
+}
+
+async function readRetractionWatchFile(
+	file: string,
+	options: { limit?: number; recordedBy?: string },
+): Promise<ImportedReport> {
+	const report: ImportedReport = { notices: [], aliases: [], skipped: [] };
+	for await (const event of importRetractionWatchStream(createReadStream(file), {
+		...(options.limit !== undefined ? { limit: options.limit } : {}),
+		...(options.recordedBy ? { recordedBy: options.recordedBy } : {}),
+	})) {
+		if (event.notice) report.notices.push(event.notice);
+		if (event.alias) report.aliases.push(event.alias);
+		if (event.skipped) report.skipped.push(event.skipped);
+	}
+	return report;
+}
+
+export async function runSync(options: SyncOptions): Promise<SyncReport> {
+	const { source, register, syncStore } = options;
+	if (!SYNC_SOURCES.has(source)) throw new Error(`unknown sync source "${source}"`);
+	const now = options.now ?? (() => new Date());
+	const startedAt = now().toISOString();
+	const runId = `sync:${randomUUID()}`;
+	const cursor = await syncStore.getCursor(source);
+	const cursorBefore = cursor?.cursor;
+	const requestedSince = options.since?.trim();
+	if (requestedSince && !/^\d{4}-\d{2}-\d{2}$/.test(requestedSince)) {
+		throw new Error(`since must be YYYY-MM-DD (got "${options.since}")`);
+	}
+	if (source === 'retraction-watch' && requestedSince) {
+		throw new Error('--since is not supported for retraction-watch; its cursor is the file mtime+size');
+	}
+	const since = source === 'retraction-watch' ? undefined : requestedSince || (options.force ? undefined : cursorBefore);
+
+	let fileCursor: string | undefined;
+	if (source === 'retraction-watch') {
+		if (!options.file) throw new Error('retraction-watch sync needs --file <file.csv>');
+		const s = await stat(options.file);
+		fileCursor = `${Math.trunc(s.mtimeMs)}:${s.size}`;
+	}
+
+	const mkRun = (finishedAt: string, detail?: string, error?: string): IngestRun => ({
+		id: runId,
+		source,
+		startedAt,
+		finishedAt,
+		...(cursorBefore ? { cursorBefore } : {}),
+		...(cursorBefore ? { cursorAfter: cursorBefore } : {}),
+		notices: 0,
+		aliases: 0,
+		quarantined: 0,
+		...(options.limit !== undefined ? { limit: options.limit } : {}),
+		...(options.dryRun ? { dryRun: true } : {}),
+		...(detail ? { detail } : {}),
+		...(error ? { error } : {}),
+	});
+
+	if (source === 'retraction-watch' && !options.force && cursorBefore && cursorBefore === fileCursor) {
+		const finishedAt = now().toISOString();
+		if (!options.dryRun) await syncStore.recordRun(mkRun(finishedAt, 'file unchanged'));
+		return {
+			source,
+			runId,
+			...(cursorBefore ? { cursorBefore } : {}),
+			...(cursorBefore ? { cursorAfter: cursorBefore } : {}),
+			cursorAdvanced: false,
+			dryRun: options.dryRun === true,
+			notices: 0,
+			recorded: 0,
+			replaced: 0,
+			duplicates: 0,
+			aliases: 0,
+			aliasesStored: 0,
+			quarantined: 0,
+			firstQuarantined: [],
+			skipped: 'file unchanged',
+		};
+	}
+
+	let report: ImportedReport;
+	try {
+		const common = {
+			...(since ? { since } : {}),
+			...(options.limit !== undefined ? { limit: options.limit } : {}),
+			...(options.query ? { query: options.query } : {}),
+			...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+			...(options.apiKey ? { apiKey: options.apiKey } : {}),
+			...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+		};
+		switch (source) {
+			case 'retraction-watch':
+				report = await readRetractionWatchFile(options.file!, {
+					...(options.limit !== undefined ? { limit: options.limit } : {}),
+					...(options.recordedBy ? { recordedBy: options.recordedBy } : {}),
+				});
+				break;
+			case 'pubmed':
+				report = await importPubmed({
+					...common,
+					...(options.recordedBy ? { recordedBy: options.recordedBy } : {}),
+				});
+				break;
+			case 'europepmc':
+				report = await importEuropePmc(common);
+				break;
+			case 'crossref':
+				report = await importCrossref({
+					...common,
+					...(options.mailto ? { mailto: options.mailto } : {}),
+					...(options.recordedBy ? { recordedBy: options.recordedBy } : {}),
+				});
+				break;
+			case 'openalex':
+				report = await importOpenAlex(common);
+				break;
+			default:
+				throw new Error(`unknown sync source "${source}"`);
+		}
+	} catch (error) {
+		const finishedAt = now().toISOString();
+		if (!options.dryRun) {
+			await syncStore.recordRun(
+				mkRun(finishedAt, undefined, error instanceof Error ? error.message : String(error)),
+			);
+		}
+		throw error;
+	}
+
+	let recorded = 0;
+	let replaced = 0;
+	let duplicates = 0;
+	let aliasesStored = 0;
+	if (!options.dryRun) {
+		for (const notice of report.notices) {
+			const result = await register.record(notice);
+			if (result.status === 'duplicate') duplicates++;
+			else {
+				recorded++;
+				if (result.status === 'replaced') replaced++;
+			}
+		}
+		if (register.recordAliases && report.aliases.length > 0) {
+			aliasesStored = await register.recordAliases(report.aliases);
+		}
+		if (report.skipped.length > 0) {
+			await syncStore.addQuarantine(
+				report.skipped.map((entry) => ({ source, record: String(entry.record), reason: entry.reason })),
+			);
+		}
+	}
+
+	const finishedAt = now().toISOString();
+	const today = now().toISOString().slice(0, 10);
+	const cursorAfter = options.limit
+		? cursorBefore
+		: source === 'retraction-watch'
+			? fileCursor
+			: today;
+	const run: IngestRun = {
+		...mkRun(finishedAt),
+		...(cursorAfter ? { cursorAfter } : {}),
+		notices: report.notices.length,
+		aliases: report.aliases.length,
+		quarantined: report.skipped.length,
+	};
+	if (!options.dryRun) {
+		await syncStore.recordRun(run);
+		if (cursorAfter && !options.limit) {
+			await syncStore.saveCursor({
+				source,
+				cursor: cursorAfter,
+				updatedAt: finishedAt,
+				lastRunId: runId,
+			});
+		}
+	}
+
+	return {
+		source,
+		runId,
+		...(since ? { since } : {}),
+		...(cursorBefore ? { cursorBefore } : {}),
+		...(cursorAfter ? { cursorAfter } : {}),
+		cursorAdvanced: Boolean(cursorAfter && cursorAfter !== cursorBefore && !options.limit),
+		dryRun: options.dryRun === true,
+		notices: report.notices.length,
+		recorded,
+		replaced,
+		duplicates,
+		aliases: report.aliases.length,
+		aliasesStored,
+		quarantined: report.skipped.length,
+		firstQuarantined: report.skipped.slice(0, 10),
+	};
 }
