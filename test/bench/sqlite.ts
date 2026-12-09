@@ -54,9 +54,15 @@ try {
 		{ issuerId: 'importer:retraction-watch', tier: 'tier-1', scopes: ['global'], name: 'Retraction Watch' },
 	]);
 	const subjects = notices.slice(0, IDENTIFIERS).map((notice) => notice.subject);
+	const coldStart = performance.now();
+	await checkSources(register, { identifiers: subjects }, { trust });
+	const coldMs = performance.now() - coldStart;
+	for (let i = 0; i < 4; i++) {
+		await checkSources(register, { identifiers: subjects }, { trust });
+	}
 	const checkTimes: number[] = [];
 	let checked = 0;
-	for (let i = 0; i < 30; i++) {
+	for (let i = 0; i < 50; i++) {
 		const start = performance.now();
 		const result = await checkSources(register, { identifiers: subjects }, { trust });
 		checkTimes.push(performance.now() - start);
@@ -76,6 +82,7 @@ try {
 				noticesPerSecond: Number(((NOTICE_COUNT / recordMs) * 1000).toFixed(0)),
 				size,
 				dbBytes: dbStat.size + walStat.size,
+				coldMs: Number(coldMs.toFixed(2)),
 				checkMs: {
 					p50: Number(percentile(checkTimes, 50).toFixed(2)),
 					p95: Number(percentile(checkTimes, 95).toFixed(2)),

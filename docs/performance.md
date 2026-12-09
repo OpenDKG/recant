@@ -23,21 +23,23 @@ Synthetic unique retraction notices, `SqliteRegister.recordMany` in batches of
 
 | Metric | 200,000 notices |
 | --- | ---: |
-| Record time | 482.5 s (~414 notices/s) |
+| Record time | 215.9 s (~926 notices/s) |
 | Database size (db + WAL) | 166.7 MB |
-| check p50 | 2.82 ms |
-| check p95 | 5.52 ms |
-| check p99 | 14.87 ms |
-| check max | 14.87 ms |
+| first (cold) check | 8.53 ms |
+| check p50 | 2.73 ms |
+| check p95 | 3.37 ms |
+| check p99 | 3.84 ms |
+| check max | 3.84 ms |
 
-The handoff's aspirational target was a p99 below 5 ms. Multi-row INSERT
-chunks and `PRAGMA synchronous=NORMAL` improved p50/p95, but the measured p99
-is still about 15 ms for 100 identifiers at 200k notices. The import path is
-also still around 414 notices/s; a full 68k Retraction Watch rebuild is a few
-minutes. Candidate follow-ups: larger multi-row statements within SQLite's
-bind limit, a covering read query that avoids fetching the full JSON body until
-a verdict needs it, and a persistent read connection. None of these change the
-data model.
+The handoff's aspirational target was a p99 below 5 ms. With a 64 MB page
+cache, a 256 MB mmap window, multi-row INSERT chunks and
+`PRAGMA synchronous=NORMAL`, the warm p99 is 3.84 ms for 100 identifiers at
+200k notices. The first check after opening the store is 8.53 ms, because the
+page cache is still cold; a covering query or a prewarmed read connection could
+close that cold-start gap. None of these change the data model.
+
+The import path improved from ~400 to ~926 notices/s with the larger page cache
+and mmap window. A full 68k Retraction Watch rebuild is under two minutes.
 
 ## Reproduce
 
