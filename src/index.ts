@@ -10,6 +10,7 @@ export * from './sqlite.js';
 export * from './check.js';
 export * from './explain.js';
 export * from './doctor.js';
+export * from './snapshot.js';
 export * from './config.js';
 export { handleMessage, serveStdio, PROTOCOL_VERSION } from './mcp.js';
 export { importRetractionWatch, importRetractionWatchStream } from './importers/retraction-watch.js';

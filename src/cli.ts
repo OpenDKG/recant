@@ -14,6 +14,7 @@ import { crossrefWorksToReport, importCrossref, parseCrossrefWorks } from './imp
 import { importOpenAlex, openAlexToReport, parseOpenAlexWorks } from './importers/openalex.js';
 import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
+import { createSnapshot, formatSnapshot } from './snapshot.js';
 import { authorityOf, TrustStore } from './trust.js';
 import type { Alias, Notice } from './types.js';
 
@@ -29,6 +30,7 @@ Usage:
   recant trust add <issuerId> --tier <tier> [--scope <scope>...] [--name <name>]
   recant trust list [--json]
   recant doctor [--json]                            (check local formats and counts)
+  recant snapshot --out <dir> [--json]              (write an unsigned SHA-256 manifest)
   recant import retraction-watch <file.csv> [--limit N] [--dry-run]
   recant import pubmed|europepmc|crossref|openalex [--fixture <file>] [--query <q>]
              [--limit N] [--dry-run]
@@ -131,6 +133,23 @@ async function main(argv: string[]): Promise<number> {
 		const report = await runDoctor();
 		console.log(values.json ? JSON.stringify(report, null, 2) : formatDoctor(report));
 		return report.ok ? 0 : 1;
+	}
+
+	if (command === 'snapshot') {
+		const { values } = parseArgs({
+			args: rest,
+			options: {
+				out: { type: 'string' },
+				json: { type: 'boolean', default: false },
+			},
+		});
+		if (!values.out) {
+			console.error('Usage: recant snapshot --out <dir> [--json]');
+			return 2;
+		}
+		const { manifest, manifestPath } = await createSnapshot({ outDir: values.out });
+		console.log(values.json ? JSON.stringify(manifest, null, 2) : formatSnapshot(manifest, manifestPath));
+		return 0;
 	}
 
 	if (command === 'trust') {
