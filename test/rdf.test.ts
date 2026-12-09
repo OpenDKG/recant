@@ -9,9 +9,11 @@ const notice = createNotice({
 	date: '2024-01-10',
 	evidenceUrl: 'https://example.com/corr',
 	issuerKind: 'journal',
+	issuerId: 'issuer:example-journal',
 	issuerName: 'Journal "of" Examples',
 	reason: 'Error in figure 2',
 	replacement: '10.5555/abc.123.v2',
+	reinstates: [`urn:recant:notice:${'a'.repeat(32)}`],
 	recordedAt: '2024-02-01T00:00:00.000Z',
 });
 
@@ -21,6 +23,8 @@ test('quads: IRIs bare, literals JSON-quoted', () => {
 	assert.equal(about?.object, 'https://doi.org/10.5555/abc.123');
 	const publisher = quads.find((q) => q.predicate === `${NS.schema}publisher`);
 	assert.equal(publisher?.object, '"Journal \\"of\\" Examples"');
+	const issuerId = quads.find((q) => q.predicate === `${NS.recant}issuerId`);
+	assert.equal(issuerId?.object, '"issuer:example-journal"');
 	assert.ok(quads.every((q) => q.subject === notice.id));
 });
 
@@ -49,9 +53,11 @@ function rowFor(n: typeof notice, overrides: Record<string, unknown> = {}) {
 		date: `"${n.date}"`,
 		evidence: n.evidenceUrl,
 		issuerKind: `"${n.issuer.kind}"`,
+		issuerId: `"${n.issuer.id}"`,
 		issuerName: JSON.stringify(n.issuer.name),
 		reason: JSON.stringify(n.reason),
 		replacement: n.replacement,
+		reinstates: JSON.stringify(n.reinstates),
 		recordedAt: `"${n.recordedAt}"`,
 		...overrides,
 	};
@@ -72,7 +78,8 @@ test('round trip: query rows back into identical notices', () => {
 test('rows whose content does not match their id are dropped', () => {
 	const tampered = rowFor(notice, { kind: '"retraction"' });
 	const bad = rowFor(notice, { date: '"yesterday"' });
-	const { notices, rejected } = bindingsToNotices({ bindings: [tampered, bad] });
+	const noIssuer = rowFor(notice, { issuerId: undefined });
+	const { notices, rejected } = bindingsToNotices({ bindings: [tampered, bad, noIssuer] });
 	assert.equal(notices.length, 0);
-	assert.equal(rejected, 2);
+	assert.equal(rejected, 3);
 });

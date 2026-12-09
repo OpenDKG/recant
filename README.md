@@ -3,7 +3,9 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft, v0.1.0 prototype.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, Retraction Watch importer and MCP server work and are covered by 37 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft, v0.1.1 prototype.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, Retraction Watch importer and MCP server work and are covered by 66 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+>
+> **Upgrading from 0.1.0:** notice ids changed. Delete `.recant/` and re-import your sources; old DKG Knowledge Assets without an issuer id are rejected.
 
 ---
 
@@ -20,8 +22,8 @@ Recant is an **append-only register of notices** about sources. A notice is a da
 - **Keyed by the source.** DOIs, arXiv ids, PubMed ids and URLs are normalised to a single canonical IRI. `doi:10.1/X`, `https://dx.doi.org/10.1/x` and `10.1/x.` therefore all resolve to the same subject.
 - **Evidence required.** Every notice must link to the official notice: the retraction DOI, the publisher's page, or the fact-check article. Recant records who said what, with a link to it. It does not decide what is true.
 - **Append-only.** Nothing is edited or deleted. A reinstatement is recorded as a new notice that changes the verdict. The full history stays visible.
-- **Deduplicating.** A notice's id is a hash of its subject, kind, date and evidence. Two people recording the same retraction produce one notice, not two.
-- **Weighted by issuer.** A retraction from the publisher means `do-not-cite`. The same claim from an anonymous community reporter means `caution`.
+- **Observations, not collisions.** A notice id includes the issuer id, so two issuers recording the same retraction are two observations instead of a fight over one row. Observations that share the notice's own DOI (or, without one, its date) form one event, and corroboration counts independent source families.
+- **Scoped trust, not claimed titles.** Authority comes from a local trust registry keyed by issuer id and scoped to a DOI prefix, an ISSN or global. A tier-1 issuer inside its scope can produce `do-not-cite`. An unregistered or out-of-scope issuer is unverified and capped at `caution`.
 - **Built for agents.** An MCP server exposes one read-only tool, `check_sources`. An agent passes in its draft answer and gets back a verdict for every source in it.
 
 ### Why the DKG
@@ -30,10 +32,10 @@ The register is only useful if many independent parties (publishers, fact-checke
 
 ### Honest limits
 
-- **Cold start is the real risk.** Nobody has to publish to Recant. v0.1 seeds the register from the [Retraction Watch database](https://gitlab.com/crossref/retraction-watch-data), which Crossref makes openly available. That covers scholarly retractions only. News corrections and fact-checks still need someone to bring them in. Check the dataset's current terms before bulk republishing it.
+- **Cold start is the real risk.** Nobody has to publish to Recant. v0.1.1 seeds the register from the [Retraction Watch database](https://gitlab.com/crossref/retraction-watch-data), which Crossref makes openly available. That covers scholarly retractions only. News corrections and fact-checks still need someone to bring them in. Check the dataset's current terms before bulk republishing it.
 - **"No notices" does not mean "verified".** The register only knows about problems that someone has recorded. The verdict for an unknown source is `not-in-register`, never `ok`.
-- **Not yet immutable.** v0.1 shares notices to DKG **Shared Working Memory**, which is replicated across peers but has a limited lifetime. Publishing to **Verifiable Memory** (the on-chain, permanent layer) is the first roadmap item.
-- **Who may write.** Any node in the Context Graph can record a notice. Low weighting for community notices limits the damage from bad-faith reports but doesn't prevent them. Signed issuer attestations and a curator allowlist are on the roadmap.
+- **Not yet immutable.** v0.1.1 shares notices to DKG **Shared Working Memory**, which is replicated across peers but has a limited lifetime. Publishing to **Verifiable Memory** (the on-chain, permanent layer) is the first roadmap item.
+- **Who may write.** Any node in the Context Graph can record a notice. v0.1.1 has no key registry, so a remote writer can still claim any issuer id; the local trust registry decides what this installation treats as authoritative. Signed issuer attestations and a curator allowlist are on the roadmap.
 
 ## How it fits with other OpenDKG work
 
@@ -73,8 +75,8 @@ Verdicts:
 
 | Verdict | Meaning |
 | --- | --- |
-| `do-not-cite` | Retracted or withdrawn, per an authoritative issuer (publisher, journal, author, registry import). |
-| `caution` | Expression of concern, correction, a fact-check rated false or misleading, or a retraction reported only by the community. If a corrected version is known, `citeInstead` points to it. |
+| `do-not-cite` | Retracted or withdrawn, per a registered tier-1 issuer inside its scope. |
+| `caution` | Expression of concern, correction, a fact-check rated false or misleading, a retraction from an unregistered or out-of-scope issuer, or a dispute between equal-weight sources. If a corrected version is known, `citeInstead` points to it. |
 | `no-active-notice` | There were notices, but none is in effect now (for example the source was reinstated, or a later fact-check rated it true). |
 | `not-in-register` | Nothing recorded. This is not a clean bill of health. |
 
@@ -89,6 +91,8 @@ npm install
 npm test                      # builds, then runs the test suite
 
 # Seed a local register from the sample (or the full Retraction Watch CSV)
+# Trust the importer first, or its notices stay unverified (caution).
+node dist/src/cli.js trust add importer:retraction-watch --tier tier-1 --scope global --name "Retraction Watch"
 node dist/src/cli.js import retraction-watch test/fixtures/retraction-watch-sample.csv
 
 # Record a notice by hand
@@ -105,10 +109,29 @@ Output:
 
 ```
 [DO NOT CITE] doi:10.5555/orig.0001
-    Retracted on 2021-03-14 per Retraction Watch database (via Crossref) (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
+    Retracted on 2021-03-14 per Retraction Watch (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
 [CAUTION] url:https://example.com/viral-claim
-    Rated "false" by Example Fact Check on 2026-11-30.
+    Rated "false" by an unverified source on 2026-11-30.
 ```
+
+The manual fact-check is unverified until its issuer id is in the trust registry. `recant add` says so on stderr and keeps stdout machine-readable.
+
+### Trust and manual notices
+
+Authority is local and explicit. Register an issuer id with a tier and one or more scopes:
+
+```bash
+recant trust add importer:retraction-watch --tier tier-1 --scope global --name "Retraction Watch"
+recant trust add 10.1038-press --tier tier-1 --scope doi:10.1038
+recant trust add 0140-6736-press --tier tier-1 --scope issn:0140-6736
+recant trust list
+```
+
+- `tier-1` inside scope is the only tier that produces `do-not-cite`.
+- `tier-2` is verified but still caution, `tier-3` is community, `tier-0` is advisory.
+- An unregistered issuer, or one outside its scope, is treated as unverified: caution with `outOfScope`.
+- Manual notices are recorded under `local:<uuid>` from `.recant/identity.json` (override with `RECANT_ISSUER_ID`). Without a registry entry they are advisory.
+- `--issn` lets a journal claim authority for a notice whose subject DOI belongs to that journal.
 
 ### Use it from an AI agent (MCP)
 
@@ -126,6 +149,8 @@ Output:
 
 The server offers one read-only tool, `check_sources`, which takes `text` (a draft or reference list) or `identifiers`. Agents cannot write notices through MCP in v0.1. That's deliberate: an agent that could both write and read the register could mark sources it dislikes as retracted.
 
+MCP output is template-only. The server never passes a notice's `reason` or its payload `issuer.name` into an agent's context; evidence links must be https, and a tier-1/tier-2 display name comes from the trust registry, not the notice.
+
 ### Use the DKG backend
 
 | Variable | Default | Purpose |
@@ -136,18 +161,24 @@ The server offers one read-only tool, `check_sources`, which takes `text` (a dra
 | `DKG_TOKEN` | — | Agent-scoped bearer token (never the node-admin token) |
 | `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |
 | `DKG_AGENT_ADDRESS` | — | Optional agent address |
+| `RECANT_TRUST` | `.recant/trust.json` | Local trust registry |
+| `RECANT_IDENTITY` | `.recant/identity.json` | Local issuer id for manual notices |
+| `RECANT_ISSUER_ID` | — | Override the identity file (CI, shared team identity) |
 
 Each notice becomes one Knowledge Asset named `recant-notice-<hash>`. It is written to Working Memory, sealed, then shared to Shared Working Memory. Lookups are SPARQL queries over Shared Working Memory. The RDF mapping uses schema.org and PROV-O plus a small provisional vocabulary. See [docs/design.md](docs/design.md).
 
 ## Library
 
 ```ts
-import { checkSources, LocalRegister, createNotice } from '@opendkg/recant';
+import { checkSources, LocalRegister, trustFromEnv } from '@opendkg/recant';
 
 const register = new LocalRegister('.recant/notices.jsonl');
-const result = await checkSources(register, { text: draftAnswer });
+const trust = await trustFromEnv();
+const result = await checkSources(register, { text: draftAnswer }, { trust });
 for (const r of result.results) console.log(r.verdict, r.input.value, r.summary);
 ```
+
+`computeVerdict` takes the same `trust` input. With no registry every issuer is unverified, which is the safe default.
 
 ## Project layout
 
@@ -155,8 +186,10 @@ for (const r of result.results) console.log(r.verdict, r.input.value, r.summary)
 src/
   types.ts            data model
   identifiers.ts      DOI / arXiv / PMID / URL parsing and canonical IRIs
-  notice.ts           validation and deterministic notice ids
-  verdict.ts          verdict engine
+  notice.ts           validation, issuer ids, notice ids and event keys
+  trust.ts            local trust registry, tiers and scopes
+  identity.ts         local issuer identity for manual notices
+  verdict.ts          chronological verdict engine with tier precedence
   rdf.ts              notice <-> RDF quads, injection-safe SPARQL
   dkg.ts              minimal DKG V10 HTTP client
   register.ts         LocalRegister (JSONL) and DkgRegister

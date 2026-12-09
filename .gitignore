@@ -2,3 +2,10 @@ node_modules/
 dist/
 .recant/
 *.log
+*.csv
+data/
+.env
+*.tsbuildinfo
+coverage/
+.DS_Store
+Thumbs.db

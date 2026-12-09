@@ -2,22 +2,32 @@
 
 Rough order. Each item should become a GitHub issue before work starts.
 
+## v0.1.1: trust and correctness (this release)
+
+- [x] Issuer identity in the notice id; observations are separate from the event.
+- [x] Local trust registry with tiers and DOI-prefix / ISSN / global scopes.
+- [x] Chronological replay, tier precedence, and explicit `disputed` verdicts.
+- [x] Template-only MCP output with registry display names and validated evidence URLs.
+- [x] Streaming Retraction Watch import, URLS evidence fallback, and typed DOI–PMID aliases.
+- [x] Register and alias reload without restarting the MCP server.
+
 ## v0.2: make it real on the DKG
 
 - [ ] Run against a live DKG V10 node and fix whatever the mock missed (response shapes, query view, share recovery jobs).
 - [ ] Publish sealed notices to **Verifiable Memory** so they are permanent and anchored on chain, and record the UAL on each notice. Until then the register is replicated but not immutable.
-- [ ] Batch import: many notices per Knowledge Asset (within the 4 MiB Shared Working Memory gossip cap) so that a full Retraction Watch import is affordable.
+- [ ] Batch import: many notices per Knowledge Asset, sized against the Shared Working Memory payload limit measured on the live node, so that a full Retraction Watch import is affordable.
 - [ ] Local cache in front of the DKG backend for fast repeated checks.
+- [ ] Alias links on the DKG backend (v0.1.1 stores them in the local JSONL backend only).
 
 ## v0.3: trust
 
 - [ ] Signed issuer attestations (DID / Verifiable Credentials), so a "publisher" notice can be checked against the publisher's key.
 - [ ] A curator allowlist per Context Graph, plus a separate low-weight community graph.
-- [ ] A dispute workflow: link a counter-notice to the notice it disputes.
+- [ ] A dispute workflow that links a counter-notice to the notice it disputes. v0.1.1 surfaces `disputed`; it does not yet store the link.
 
 ## v0.4: coverage beyond scholarly retractions
 
-- [ ] A fact-check importer for ClaimReview markup (schema.org), which many fact-checkers already publish.
+- [ ] A fact-check submission path with an explicit curator step. ClaimReview is not a reliable bulk feed: Google is phasing it out of Search and a late-2026 crawl found almost no sites publishing it.
 - [ ] News corrections: parse correction notes from publishers that mark them up.
 - [ ] A Crossref Crossmark updates importer (corrections and retractions registered by publishers).
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,8 @@ import { DkgClient } from '../src/dkg.js';
 import { createNotice } from '../src/notice.js';
 import { noticeToQuads, type Quad } from '../src/rdf.js';
 import { DkgRegister, kaName, LocalRegister } from '../src/register.js';
+import { createTrustRegistry } from '../src/trust.js';
+import type { Alias } from '../src/types.js';
 
 const notice = createNotice({
 	subject: '10.5555/abc.123',
@@ -15,10 +17,15 @@ const notice = createNotice({
 	date: '2024-01-10',
 	evidenceUrl: 'https://doi.org/10.5555/retraction.1',
 	issuerKind: 'publisher',
+	issuerId: 'issuer:example-press',
 	issuerName: 'Example Press',
 	reason: 'image duplication',
 	recordedAt: '2024-02-01T00:00:00.000Z',
 });
+
+const trust = createTrustRegistry([
+	{ issuerId: 'issuer:example-press', tier: 'tier-1', scopes: ['global'], name: 'Example Press' },
+]);
 
 test('local register is append-only and deduplicates', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
@@ -29,7 +36,123 @@ test('local register is append-only and deduplicates', async () => {
 		assert.equal((await reg.record(notice)).status, 'duplicate');
 		const fresh = new LocalRegister(path);
 		assert.deepEqual(await fresh.lookup(['https://doi.org/10.5555/abc.123']), [notice]);
-		assert.equal((await readFile(path, 'utf8')).trim().split('\n').length, 1);
+		const lines = (await readFile(path, 'utf8')).trim().split('\n');
+		assert.equal(lines.length, 2);
+		assert.deepEqual(JSON.parse(lines[0]!), { recantStoreVersion: 1 });
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('an id collision keeps the strongest observation, in either write order', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const shared = {
+			subject: '10.5555/collide',
+			kind: 'retraction',
+			date: '2024-01-01',
+			evidenceUrl: 'https://example.com/notice',
+			issuerId: 'issuer:shared',
+		};
+		const community = createNotice({ ...shared, issuerKind: 'community', recordedAt: '2024-01-01T00:00:00.000Z' });
+		const publisher = createNotice({ ...shared, issuerKind: 'publisher', recordedAt: '2024-01-02T00:00:00.000Z' });
+		assert.equal(community.id, publisher.id);
+
+		const first = new LocalRegister(join(dir, 'a.jsonl'));
+		assert.equal((await first.record(community)).status, 'recorded');
+		assert.equal((await first.record(publisher)).status, 'replaced');
+		assert.equal((await first.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+		assert.equal((await new LocalRegister(join(dir, 'a.jsonl')).lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+
+		const second = new LocalRegister(join(dir, 'b.jsonl'));
+		assert.equal((await second.record(publisher)).status, 'recorded');
+		assert.equal((await second.record(community)).status, 'duplicate');
+		assert.equal((await second.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('same-work aliases expand at lookup and report matchedViaAlias', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const path = join(dir, 'notices.jsonl');
+		const reg = new LocalRegister(path);
+		await reg.record(notice);
+		const alias: Alias = {
+			from: 'https://doi.org/10.5555/abc.123',
+			to: 'https://pubmed.ncbi.nlm.nih.gov/999/',
+			kind: 'same-work',
+			source: 'test',
+		};
+		assert.equal(await reg.recordAliases([alias]), 1);
+		assert.equal(await reg.recordAliases([alias]), 0);
+		assert.deepEqual(await new LocalRegister(path).aliases(['https://pubmed.ncbi.nlm.nih.gov/999/']), [alias]);
+
+		const result = await checkSources(reg, { identifiers: ['PMID 999'] }, { trust });
+		assert.equal(result.results[0]!.verdict, 'do-not-cite');
+		assert.deepEqual(result.results[0]!.matchedViaAlias, {
+			iri: 'https://doi.org/10.5555/abc.123',
+			kind: 'same-work',
+		});
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('a running register reloads when the file changes', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const path = join(dir, 'notices.jsonl');
+		const reg = new LocalRegister(path);
+		assert.deepEqual(await reg.lookup([notice.subject]), []);
+
+		await writeFile(path, `${JSON.stringify({ recantStoreVersion: 1 })}\n${JSON.stringify(notice)}\n`, 'utf8');
+		assert.equal((await reg.lookup([notice.subject])).length, 1);
+
+		const later = createNotice({
+			subject: '10.5555/abc.123',
+			kind: 'correction',
+			date: '2024-03-01',
+			evidenceUrl: 'https://example.com/correction',
+			issuerKind: 'journal',
+			issuerId: 'issuer:example-journal',
+			recordedAt: '2024-03-02T00:00:00.000Z',
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		await appendFile(path, `${JSON.stringify(later)}\n`, 'utf8');
+
+		const after = await reg.lookup([notice.subject]);
+		assert.equal(after.length, 2);
+		assert.ok(after.some((n) => n.id === later.id));
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('a v0.1.0 store is rejected with a delete-and-re-import message', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const path = join(dir, 'legacy.jsonl');
+		await writeFile(path, `${JSON.stringify(notice)}\n`, 'utf8');
+		await assert.rejects(new LocalRegister(path).lookup([notice.subject]), /delete.*re-import/is);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('a landing-page URL and its bare DOI produce one verdict row', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const result = await checkSources(new LocalRegister(join(dir, 'notices.jsonl')), {
+			identifiers: [
+				'https://link.springer.com/article/10.1007%2Fs00134-020-06050-1',
+				'10.1007/s00134-020-06050-1',
+			],
+		});
+		assert.equal(result.checked, 1);
+		assert.equal(result.results.length, 1);
+		assert.equal(result.results[0]!.input.scheme, 'doi');
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -43,12 +166,12 @@ test('checkSources over a draft answer ranks the retracted source first', async 
 		const result = await checkSources(reg, {
 			text: 'Smith et al. (https://example.com/blog) built on doi:10.5555/ABC.123.',
 			identifiers: ['not a source'],
-		});
+		}, { trust });
 		assert.equal(result.checked, 2);
 		assert.deepEqual(result.unrecognised, ['not a source']);
 		const text = formatCheck(result);
 		assert.match(text, /^\[DO NOT CITE\] doi:10\.5555\/abc\.123/);
-		assert.match(text, /\[no notices\] url:https:\/\/example\.com\/blog/);
+		assert.match(text, /\[NO NOTICES — not verified\] url:https:\/\/example\.com\/blog/);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -93,6 +216,7 @@ function fakeNode() {
 						date: get(id, 'datePublished'),
 						evidence: get(id, 'wasDerivedFrom'),
 						issuerKind: get(id, '#issuerKind'),
+						issuerId: get(id, '#issuerId'),
 						issuerName: get(id, 'publisher'),
 						reason: get(id, 'description'),
 						recordedAt: get(id, 'generatedAtTime'),

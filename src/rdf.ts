@@ -34,8 +34,12 @@ export function noticeToQuads(n: Notice): Quad[] {
 		q(`${NS.schema}datePublished`, literal(n.date)),
 		q(`${NS.prov}wasDerivedFrom`, n.evidenceUrl),
 		q(`${NS.recant}issuerKind`, literal(n.issuer.kind)),
+		q(`${NS.recant}issuerId`, literal(n.issuer.id)),
 		q(`${NS.prov}generatedAtTime`, literal(n.recordedAt)),
 	];
+	if (n.noticeDoi) quads.push(q(`${NS.recant}noticeDoi`, literal(n.noticeDoi)));
+	if (n.subjectIssn) quads.push(q(`${NS.recant}subjectIssn`, literal(n.subjectIssn)));
+	if (n.reinstates?.length) quads.push(q(`${NS.recant}reinstates`, literal(JSON.stringify(n.reinstates))));
 	if (n.issuer.name) quads.push(q(`${NS.schema}publisher`, literal(n.issuer.name)));
 	if (n.reason) quads.push(q(`${NS.schema}description`, literal(n.reason)));
 	if (n.rating) quads.push(q(`${NS.recant}rating`, literal(n.rating)));
@@ -66,7 +70,7 @@ export function lookupSparql(subjects: readonly string[], limit = 1000): string 
 	return `PREFIX schema: <${NS.schema}>
 PREFIX prov: <${NS.prov}>
 PREFIX recant: <${NS.recant}>
-SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerName ?reason ?rating ?replacement ?importSource ?recordedBy ?recordedAt WHERE {
+SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerId ?issuerName ?noticeDoi ?subjectIssn ?reinstates ?reason ?rating ?replacement ?importSource ?recordedBy ?recordedAt WHERE {
   VALUES ?about { ${values} }
   ?notice a recant:Notice ;
     recant:about ?about ;
@@ -74,8 +78,12 @@ SELECT ?notice ?about ?kind ?date ?evidence ?issuerKind ?issuerName ?reason ?rat
     schema:datePublished ?date ;
     prov:wasDerivedFrom ?evidence ;
     recant:issuerKind ?issuerKind ;
+    recant:issuerId ?issuerId ;
     prov:generatedAtTime ?recordedAt .
   OPTIONAL { ?notice schema:publisher ?issuerName }
+  OPTIONAL { ?notice recant:noticeDoi ?noticeDoi }
+  OPTIONAL { ?notice recant:subjectIssn ?subjectIssn }
+  OPTIONAL { ?notice recant:reinstates ?reinstates }
   OPTIONAL { ?notice schema:description ?reason }
   OPTIONAL { ?notice recant:rating ?rating }
   OPTIONAL { ?notice recant:replacement ?replacement }
@@ -105,8 +113,20 @@ export function termValue(term: unknown): string | undefined {
 	return term;
 }
 
-/** Find the bindings array in the common SPARQL JSON response shapes. */
-export function extractBindings(result: unknown): Record<string, unknown>[] {
+/** Reinstatement links travel as one JSON-array literal to keep one row per notice. */
+function parseReinstates(value: string | undefined): string[] | undefined {
+	if (!value) return undefined;
+	try {
+		const parsed = JSON.parse(value) as unknown;
+		if (!Array.isArray(parsed)) return undefined;
+		const ids = parsed.filter((x): x is string => typeof x === 'string');
+		return ids.length > 0 ? ids : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Find the bindings array in the common SPARQL JSON response shapes. */export function extractBindings(result: unknown): Record<string, unknown>[] {
 	const candidates: unknown[] = [];
 	const r = result as Record<string, any> | null;
 	if (Array.isArray(result)) candidates.push(result);
@@ -131,6 +151,10 @@ export function bindingsToNotices(result: unknown): { notices: Notice[]; rejecte
 		const get = (k: string) => termValue(row[k]);
 		try {
 			const issuerName = get('issuerName');
+			const issuerId = get('issuerId');
+			const noticeDoi = get('noticeDoi');
+			const subjectIssn = get('subjectIssn');
+			const reinstates = parseReinstates(get('reinstates'));
 			const reason = get('reason');
 			const rating = get('rating');
 			const replacement = get('replacement');
@@ -142,7 +166,11 @@ export function bindingsToNotices(result: unknown): { notices: Notice[]; rejecte
 				date: get('date') ?? '',
 				evidenceUrl: get('evidence') ?? '',
 				issuerKind: get('issuerKind') ?? '',
+				issuerId: issuerId ?? '',
 				recordedAt: get('recordedAt') ?? '',
+				...(noticeDoi ? { noticeDoi } : {}),
+				...(subjectIssn ? { subjectIssn } : {}),
+				...(reinstates ? { reinstates } : {}),
 				...(issuerName ? { issuerName } : {}),
 				...(reason ? { reason } : {}),
 				...(rating ? { rating } : {}),

@@ -40,6 +40,23 @@ test('URLs are canonicalised: https, no www, no tracking params, no fragment, so
 	assert.equal(parseIdentifier('https://example.com/')?.iri, 'https://example.com/');
 });
 
+test('DOIs are extracted from known publisher landing pages', () => {
+	assert.equal(
+		parseIdentifier('https://link.springer.com/article/10.1007%2Fs00134-020-06050-1')?.iri,
+		'https://doi.org/10.1007/s00134-020-06050-1',
+	);
+	assert.equal(
+		parseIdentifier('https://www.nature.com/articles/10.1038/s41586-020-2649-2/full')?.iri,
+		'https://doi.org/10.1038/s41586-020-2649-2',
+	);
+	assert.equal(parseIdentifier('https://www.nature.com/articles/s41586-020-2649-2')?.scheme, 'url');
+	assert.equal(parseIdentifier('https://example.com/10.5555/abc.123')?.scheme, 'url');
+	const ids = extractIdentifiers(
+		'https://link.springer.com/article/10.1007%2Fs00134-020-06050-1 and 10.1007/s00134-020-06050-1',
+	);
+	assert.equal(ids.length, 1);
+});
+
 test('non-http schemes and junk are rejected', () => {
 	assert.equal(parseIdentifier('javascript:alert(1)'), null);
 	assert.equal(parseIdentifier('ftp://example.com/x'), null);

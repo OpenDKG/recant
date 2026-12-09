@@ -1,8 +1,11 @@
 {
   "name": "@opendkg/recant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A shared register of retractions, corrections and fact-check notices that AI agents can check before citing a source. Optional OriginTrail DKG V10 backend.",
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/OpenDKG/recant.git"

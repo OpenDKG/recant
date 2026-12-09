@@ -32,9 +32,7 @@ export type IssuerKind = (typeof ISSUER_KINDS)[number];
 export const FACT_CHECK_RATINGS = ['false', 'misleading', 'mixed', 'true'] as const;
 export type FactCheckRating = (typeof FACT_CHECK_RATINGS)[number];
 
-export type IdentifierScheme = 'doi' | 'arxiv' | 'pmid' | 'url';
-
-export interface SourceIdentifier {
+export type IdentifierScheme = 'doi' | 'arxiv' | 'pmid' | 'url';export interface SourceIdentifier {
 	scheme: IdentifierScheme;
 	/** Normalised value, e.g. a lower-case DOI or a bare arXiv id. */
 	value: string;
@@ -42,8 +40,25 @@ export interface SourceIdentifier {
 	iri: string;
 }
 
+/**
+ * Typed links between identifiers for the same work. Only `same-work` expands
+ * at lookup in v0.1.1; the other kinds are stored so the relation is not lost.
+ */
+export const ALIAS_KINDS = ['same-work', 'preprint-of', 'version-of'] as const;
+export type AliasKind = (typeof ALIAS_KINDS)[number];
+
+export interface Alias {
+	/** Canonical IRI the link starts at. */
+	from: string;
+	/** Canonical IRI it points to. */
+	to: string;
+	kind: AliasKind;
+	/** Importer or writer that supplied the link. */
+	source?: string;
+}
+
 export interface Notice {
-	/** Deterministic id: the same notice recorded twice gets the same id. */
+	/** Deterministic id: the same observation recorded twice gets the same id. */
 	id: string;
 	/** Canonical IRI of the source the notice is about. */
 	subject: string;
@@ -52,13 +67,20 @@ export interface Notice {
 	date: string;
 	/** Where anyone can read the official notice (retraction DOI, publisher page, fact-check article). */
 	evidenceUrl: string;
-	issuer: { kind: IssuerKind; name?: string };
-	/** Short plain-text reason, e.g. "image duplication". */
+	/** DOI of the notice itself, when it has one (Retraction Watch RetractionDOI). */
+	noticeDoi?: string;
+	/** ISSN of the journal that published the work, when known. Used for trust scope. */
+	subjectIssn?: string;
+	/** Who issued the notice, and their stable registry id. */
+	issuer: { kind: IssuerKind; id: string; name?: string };
+	/** Short plain-text reason, e.g. "image duplication". Local-only: never sent over MCP. */
 	reason?: string;
 	/** Only for fact-check notices. */
 	rating?: FactCheckRating;
 	/** Canonical IRI of the corrected or replacing version, when there is one. */
 	replacement?: string;
+	/** Notice ids this reinstatement explicitly clears. */
+	reinstates?: string[];
 	/** Bulk import this notice came from, e.g. "retraction-watch". */
 	importSource?: string;
 	/** Agent or user that recorded the notice in Recant. */
@@ -69,6 +91,38 @@ export interface Notice {
 
 export type Verdict = 'do-not-cite' | 'caution' | 'no-active-notice' | 'not-in-register';
 
+/**
+ * The only reason vocabulary that may reach an agent. Free-text reasons stay
+ * in the local store for humans and are never serialised into MCP output.
+ */
+export const REASON_CODES = [
+	'retraction',
+	'correction',
+	'expression-of-concern',
+	'withdrawal',
+	'reinstatement',
+	'fact-check-false',
+	'fact-check-misleading',
+	'fact-check-mixed',
+	'fact-check-true',
+	'other',
+] as const;
+export type ReasonCode = (typeof REASON_CODES)[number];
+
+/**
+ * How many source records back a set of notices, and how many of them are
+ * independent. Retraction Watch and Crossref carry the same underlying
+ * retraction data, so they count as one source family.
+ */
+export interface Corroboration {
+	/** Number of observation records. */
+	observations: number;
+	/** Number of independent source families. */
+	independent: number;
+	/** Issuer ids that contributed an observation, sorted. */
+	issuers: string[];
+}
+
 export interface SourceVerdict {
 	subject: string;
 	verdict: Verdict;
@@ -78,4 +132,14 @@ export interface SourceVerdict {
 	citeInstead?: string;
 	/** Every notice considered, oldest first, so the reasoning can be checked. */
 	notices: Notice[];
+	/** How many independent source records agree. */
+	corroboration: Corroboration;
+	/** The notice was found through an identifier alias rather than the exact subject. */
+	matchedViaAlias?: { iri: string; kind: AliasKind };
+	/** Active notices at the same weight disagree. */
+	disputed?: boolean;
+	/** Evidence for every notice in a dispute. */
+	evidenceLinks?: string[];
+	/** A claimed authority was found but it is not registered for this subject. */
+	outOfScope?: boolean;
 }

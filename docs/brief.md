@@ -24,11 +24,11 @@ A small register of dated, evidenced notices ("this DOI was retracted on this da
 
 ## MVP and exclusions
 
-**First release (v0.1, this repository):**
+**First release (v0.1.1, this repository):**
 
-1. Notice model with canonical identifiers and deterministic ids.
-2. Retraction Watch importer, local register, CLI check.
-3. Read-only MCP server, and a DKG backend that shares to Shared Working Memory.
+1. Notice model with issuer identity, canonical identifiers, deterministic observation ids and event keys.
+2. Streaming Retraction Watch importer, local register, trust registry, CLI check.
+3. Read-only MCP server with template-only output, and a DKG backend that shares to Shared Working Memory.
 
 **Not included yet:** Verifiable Memory publishing, signed issuer attestations, news-correction and fact-check importers, a web UI, write access for agents.
 
@@ -50,7 +50,7 @@ A small register of dated, evidenced notices ("this DOI was retracted on this da
 
 **Privacy/security/operational risks:**
 
-- Bad-faith notices against legitimate sources. Mitigated by requiring evidence, low weight for community notices and no agent write access; signed attestations are planned.
+- Bad-faith notices against legitimate sources. Mitigated by requiring evidence, an explicit local trust registry that caps unregistered or out-of-scope issuers at caution, and no agent write access; signed attestations are planned.
 - Dataset licensing for bulk imports.
 - Shared Working Memory is not permanent until Verifiable Memory publishing lands.
 

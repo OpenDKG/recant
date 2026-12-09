@@ -1,9 +1,13 @@
-import type { IssuerKind, Notice, SourceVerdict } from './types.js';
+import { authorityOf, emptyTrustRegistry, TIER_WEIGHT, type TrustRegistry } from './trust.js';
+import type { Alias, Corroboration, IssuerKind, Notice, SourceVerdict } from './types.js';
 
 /**
  * How much weight a notice carries depends on who issued it. A retraction
  * notice from the publisher is authoritative; the same claim from an anonymous
  * community reporter is a lead to check, not a fact.
+ *
+ * Untrusted issuers are capped at `caution`; see trust.ts for the scoped
+ * registry that actually grants authority in v0.1.1.
  */
 export const ISSUER_WEIGHT: Record<IssuerKind, number> = {
 	publisher: 1,
@@ -17,9 +21,31 @@ export const ISSUER_WEIGHT: Record<IssuerKind, number> = {
 /** Notices at or above this weight are treated as authoritative. */
 export const AUTHORITATIVE = 0.8;
 
+/**
+ * Sources that republish the same underlying records are one source family.
+ * Crossref's retraction data is the Retraction Watch dataset, so an RW-style
+ * and a Crossref-style observation corroborate the event once, not twice.
+ */
+export function independenceGroup(issuerId: string): string {
+	if (issuerId === 'importer:crossref' || issuerId === 'importer:retraction-watch') {
+		return 'retraction-watch';
+	}
+	return issuerId;
+}
+
+export function corroborationOf(notices: readonly Notice[]): Corroboration {
+	const issuers = [...new Set(notices.map((n) => n.issuer.id))].sort();
+	const groups = new Set(notices.map((n) => independenceGroup(n.issuer.id)));
+	return { observations: notices.length, independent: groups.size, issuers };
+}
+
+/**
+ * Replay order is independent of local state: date first, then the notice id.
+ * recordedAt is not part of the id, so it must not decide a verdict.
+ */
 function chronological(a: Notice, b: Notice): number {
 	if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-	return a.recordedAt < b.recordedAt ? -1 : a.recordedAt > b.recordedAt ? 1 : 0;
+	return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /**
@@ -30,52 +56,148 @@ function chronological(a: Notice, b: Notice): number {
  * "no-active-notice" and "not-in-register" are deliberately not called "safe"
  * or "verified": the register only knows about problems someone has recorded.
  */
-export function computeVerdict(subject: string, notices: readonly Notice[]): SourceVerdict {
-	const relevant = notices.filter((n) => n.subject === subject).sort(chronological);
+export interface VerdictOptions {
+	/** The registry that grants authority. Defaults to an empty registry: nothing is trusted. */
+	trust?: TrustRegistry;
+	/** Typed identifier links keyed by each endpoint IRI. */
+	aliases?: ReadonlyMap<string, Alias[]>;
+}
+
+export function computeVerdict(
+	subject: string,
+	notices: readonly Notice[],
+	options: VerdictOptions = {},
+): SourceVerdict {
+	const trust = options.trust ?? emptyTrustRegistry();
+	const aliasIris = new Set<string>();
+	for (const alias of options.aliases?.get(subject) ?? []) {
+		if (alias.kind !== 'same-work') continue;
+		if (alias.from === subject) aliasIris.add(alias.to);
+		else if (alias.to === subject) aliasIris.add(alias.from);
+	}
+	const relevant = notices
+		.filter((n) => n.subject === subject || aliasIris.has(n.subject))
+		.sort(chronological);
 	if (relevant.length === 0) {
 		return {
 			subject,
 			verdict: 'not-in-register',
 			summary: 'No notices recorded for this source. That is not the same as verified.',
 			notices: [],
+			corroboration: { observations: 0, independent: 0, issuers: [] },
 		};
 	}
 
-	let retracted: Notice | undefined;
 	let concern: Notice | undefined;
 	let correction: Notice | undefined;
-	let disputed: Notice | undefined;
+	let factCheckNegative: Notice | undefined;
+	const retractions: Notice[] = [];
+	const concerns: Notice[] = [];
+	const reinstatements: Notice[] = [];
+	const lastIndex = (list: Notice[], issuerId: string): number => {
+		for (let i = list.length - 1; i >= 0; i--) if (list[i]!.issuer.id === issuerId) return i;
+		return -1;
+	};
 
 	for (const n of relevant) {
 		switch (n.kind) {
 			case 'retraction':
 			case 'withdrawal':
-				retracted = n;
+				retractions.push(n);
 				break;
-			case 'reinstatement':
-				retracted = undefined;
-				concern = undefined;
+			case 'reinstatement': {
+				reinstatements.push(n);
+				const links = new Set(n.reinstates ?? []);
+				if (links.size > 0) {
+					// An explicit link clears exactly what it names, across issuers.
+					for (let i = retractions.length - 1; i >= 0; i--) {
+						if (links.has(retractions[i]!.id)) retractions.splice(i, 1);
+					}
+					for (let i = concerns.length - 1; i >= 0; i--) {
+						if (links.has(concerns[i]!.id)) concerns.splice(i, 1);
+					}
+				} else {
+					// Absent a link, clear only the latest preceding notice from the same issuer.
+					const r = lastIndex(retractions, n.issuer.id);
+					if (r >= 0) retractions.splice(r, 1);
+					const c = lastIndex(concerns, n.issuer.id);
+					if (c >= 0) concerns.splice(c, 1);
+				}
 				break;
+			}
 			case 'expression-of-concern':
-				concern = n;
+				concerns.push(n);
 				break;
 			case 'correction':
 				correction = n;
 				break;
 			case 'fact-check':
-				disputed = n.rating === 'false' || n.rating === 'misleading' ? n : undefined;
+				factCheckNegative = n.rating === 'false' || n.rating === 'misleading' ? n : undefined;
 				break;
 		}
 	}
 
+	const rank = (n: Notice): number => TIER_WEIGHT[authorityOf(n, trust).tier];
+	const strongest = (list: Notice[]): Notice | undefined =>
+		list.reduce<Notice | undefined>((best, n) => {
+			if (!best) return n;
+			const diff = rank(n) - rank(best);
+			if (diff !== 0) return diff > 0 ? n : best;
+			if (n.date !== best.date) return n.date > best.date ? n : best;
+			return n.id > best.id ? n : best;
+		}, undefined);
+	const retracted = strongest(retractions);
+	concern = strongest(concerns);
+
 	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
-	const base = { subject, notices: relevant, ...(latestReplacement ? { citeInstead: latestReplacement } : {}) };
-	const by = (n: Notice) => n.issuer.name ?? n.issuer.kind;
+	const authority = (n: Notice) => authorityOf(n, trust);
+	const outOfScope = relevant.some((n) => authority(n).outOfScope);
+	const viaAlias = relevant.find((n) => aliasIris.has(n.subject));
+	const base = {
+		subject,
+		notices: relevant,
+		corroboration: corroborationOf(relevant),
+		...(latestReplacement ? { citeInstead: latestReplacement } : {}),
+		...(viaAlias ? { matchedViaAlias: { iri: viaAlias.subject, kind: 'same-work' as const } } : {}),
+		...(outOfScope ? { outOfScope: true } : {}),
+	};
+	const by = (n: Notice) => {
+		const auth = authority(n);
+		return auth.registered && auth.inScope ? (auth.displayName ?? n.issuer.kind) : 'an unverified source';
+	};
+
+	// A reinstatement that could not clear a retraction of equal weight is a
+	// live disagreement, not a quiet win for either side.
+	const contradictions = retracted
+		? reinstatements.filter(
+				(i) =>
+					i.date >= retracted.date &&
+					i.issuer.id !== retracted.issuer.id &&
+					authority(i).tier === authority(retracted).tier &&
+					authority(i).inScope,
+			)
+		: [];
+	if (retracted && contradictions.length > 0) {
+		const evidenceLinks = [
+			...new Set([retracted.evidenceUrl, ...contradictions.map((i) => i.evidenceUrl)]),
+		];
+		const first = contradictions[0]!;
+		return {
+			...base,
+			verdict: 'caution',
+			disputed: true,
+			evidenceLinks,
+			summary:
+				`Disputed: ${by(retracted)} reports a ${retracted.kind} on ${retracted.date}, while ` +
+				`${by(first)} reports a reinstatement on ${first.date}. Evidence: ${evidenceLinks.join(' ')}`,
+		};
+	}
 
 	if (retracted) {
 		const word = retracted.kind === 'withdrawal' ? 'Withdrawn' : 'Retracted';
 		const reason = retracted.reason ? ` (${retracted.reason})` : '';
-		if (ISSUER_WEIGHT[retracted.issuer.kind] >= AUTHORITATIVE) {
+		const auth = authority(retracted);
+		if (auth.tier === 'tier-1' && auth.inScope) {
 			return {
 				...base,
 				verdict: 'do-not-cite',
@@ -85,13 +207,14 @@ export function computeVerdict(subject: string, notices: readonly Notice[]): Sou
 		return {
 			...base,
 			verdict: 'caution',
-			summary: `Reported as ${word.toLowerCase()} by a ${retracted.issuer.kind} source on ${retracted.date}, not yet confirmed by the publisher. Check ${retracted.evidenceUrl}`,
+			outOfScope: auth.outOfScope,
+			summary: `Reported as ${word.toLowerCase()} by ${by(retracted)} on ${retracted.date}, not yet confirmed by a trusted publisher. Check ${retracted.evidenceUrl}`,
 		};
 	}
 
 	const cautions: string[] = [];
 	if (concern) cautions.push(`expression of concern on ${concern.date} per ${by(concern)}`);
-	if (disputed) cautions.push(`rated "${disputed.rating}" by ${by(disputed)} on ${disputed.date}`);
+	if (factCheckNegative) cautions.push(`rated "${factCheckNegative.rating}" by ${by(factCheckNegative)} on ${factCheckNegative.date}`);
 	if (correction) cautions.push(`corrected on ${correction.date}${latestReplacement ? '; cite the corrected version' : ''}`);
 	if (cautions.length > 0) {
 		const text = cautions.join('; ');
@@ -105,6 +228,10 @@ export function computeVerdict(subject: string, notices: readonly Notice[]): Sou
 	};
 }
 
-export function computeVerdicts(subjects: readonly string[], notices: readonly Notice[]): SourceVerdict[] {
-	return subjects.map((s) => computeVerdict(s, notices));
+export function computeVerdicts(
+	subjects: readonly string[],
+	notices: readonly Notice[],
+	options: VerdictOptions = {},
+): SourceVerdict[] {
+	return subjects.map((s) => computeVerdict(s, notices, options));
 }
