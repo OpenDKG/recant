@@ -51,6 +51,43 @@ test('Europe PMC records become same-work aliases and count retraction links', (
 	assert.match(report.skipped[0]!.reason, /PMID and DOI/);
 });
 
+test('a Europe PMC Retraction of record becomes a dated notice and an alias', () => {
+	const noticeJson = {
+		resultList: {
+			result: [
+				{
+					pmid: '500',
+					doi: '10.5555/notice.5',
+					firstPublicationDate: '2024-05-01',
+					commentCorrectionList: {
+						commentCorrection: [{ id: '501', source: 'MED', type: 'Retraction of' }],
+					},
+				},
+			],
+		},
+	};
+	const report = europePmcToReport(parseEuropePmcResults(noticeJson));
+	assert.equal(report.retracted, 1);
+	assert.equal(report.notices.length, 1);
+	const notice = report.notices[0]!;
+	assert.equal(notice.subject, 'https://pubmed.ncbi.nlm.nih.gov/501/');
+	assert.equal(notice.evidenceUrl, 'https://pubmed.ncbi.nlm.nih.gov/500/');
+	assert.equal(notice.noticeDoi, '10.5555/notice.5');
+	assert.equal(notice.date, '2024-05-01');
+	assert.equal(notice.issuer.id, 'importer:europepmc');
+	assert.equal(report.aliases.length, 1);
+});
+
+test('Europe PMC defaults to the live Retraction Notice publication type', async () => {
+	const calls: string[] = [];
+	const fetchImpl = (async (url: string | URL) => {
+		calls.push(String(url));
+		return new Response(JSON.stringify({ resultList: { result: [] } }), { status: 200 });
+	}) as typeof fetch;
+	await fetchEuropePmcRecords({ fetchImpl, limit: 1 });
+	assert.match(calls[0]!, /query=PUB_TYPE%3A%22Retraction%20Notice%22/);
+});
+
 test('Europe PMC fetch uses the search API and page size', async () => {
 	const calls: string[] = [];
 	const fetchImpl = (async (url: string | URL) => {
