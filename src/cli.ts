@@ -15,7 +15,13 @@ import { importOpenAlex, openAlexToReport, parseOpenAlexWorks } from './importer
 import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
 import { LocalRegister, recordAll } from './register.js';
-import { createSnapshot, formatSnapshot } from './snapshot.js';
+import {
+	createSnapshot,
+	formatSnapshot,
+	formatSnapshotVerification,
+	generateSnapshotKeyPair,
+	verifySnapshot,
+} from './snapshot.js';
 import { runSync, optionalSyncStoreFromEnv, syncStoreFromEnv } from './sync.js';
 import { authorityOf, TrustStore } from './trust.js';
 import type { Alias, Notice } from './types.js';
@@ -32,7 +38,9 @@ Usage:
   recant trust add <issuerId> --tier <tier> [--scope <scope>...] [--name <name>]
   recant trust list [--json]
   recant doctor [--json]                            (check local formats and counts)
-  recant snapshot --out <dir> [--json]              (write an unsigned SHA-256 manifest)
+  recant snapshot --out <dir> [--sign-key <private.pem>] [--json]
+  recant snapshot keygen [--out <dir>]              (ed25519 snapshot key pair)
+  recant snapshot verify <manifest.json> [--public-key <pub.pem>] [--json]
   recant sync <source> [--since YYYY-MM-DD] [--limit N] [--force] [--dry-run]
               [--query <q>] [--api-key <key>] [--mailto <addr>]
   recant sync retraction-watch --file <file.csv> [--force] [--dry-run]
@@ -226,19 +234,57 @@ async function main(argv: string[]): Promise<number> {
 	}
 
 	if (command === 'snapshot') {
+		const [sub, ...snapshotArgs] = rest;
+		if (sub === 'keygen') {
+			const { values } = parseArgs({
+				args: snapshotArgs,
+				options: { out: { type: 'string' } },
+			});
+			const result = await generateSnapshotKeyPair(values.out ?? '.recant/keys');
+			console.log(JSON.stringify(result, null, 2));
+			return 0;
+		}
+		if (sub === 'verify') {
+			const { values, positionals } = parseArgs({
+				args: snapshotArgs,
+				options: {
+					'public-key': { type: 'string' },
+					json: { type: 'boolean', default: false },
+				},
+				allowPositionals: true,
+			});
+			const manifest = positionals[0];
+			if (!manifest) {
+				console.error('Usage: recant snapshot verify <manifest.json> [--public-key <pub.pem>] [--json]');
+				return 2;
+			}
+			const result = await verifySnapshot(manifest, {
+				...(values['public-key'] ? { publicKeyPath: values['public-key'] } : {}),
+			});
+			console.log(values.json ? JSON.stringify(result, null, 2) : formatSnapshotVerification(result));
+			return result.ok ? 0 : 1;
+		}
 		const { values } = parseArgs({
 			args: rest,
 			options: {
 				out: { type: 'string' },
 				json: { type: 'boolean', default: false },
+				'sign-key': { type: 'string' },
 			},
 		});
 		if (!values.out) {
-			console.error('Usage: recant snapshot --out <dir> [--json]');
+			console.error('Usage: recant snapshot --out <dir> [--sign-key <private.pem>] [--json]');
 			return 2;
 		}
-		const { manifest, manifestPath } = await createSnapshot({ outDir: values.out });
-		console.log(values.json ? JSON.stringify(manifest, null, 2) : formatSnapshot(manifest, manifestPath));
+		const { manifest, manifestPath, signaturePath } = await createSnapshot({
+			outDir: values.out,
+			...(values['sign-key'] ? { signKey: values['sign-key'] } : {}),
+		});
+		console.log(
+			values.json
+				? JSON.stringify({ manifest, manifestPath, ...(signaturePath ? { signaturePath } : {}) }, null, 2)
+				: `${formatSnapshot(manifest, manifestPath)}${signaturePath ? `\nsignature ${signaturePath}` : ''}`,
+		);
 		return 0;
 	}
 

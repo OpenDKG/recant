@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft, v0.3.4 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 127 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft, v0.4.0 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 129 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -160,8 +160,10 @@ node dist/src/cli.js sync pubmed --since 2026-12-01
 node dist/src/cli.js sync retraction-watch --file retraction_watch.csv
 node dist/src/cli.js sync status
 
-# Write an unsigned SHA-256 snapshot manifest
-node dist/src/cli.js snapshot --out snapshots/
+# Signed snapshot: Ed25519 key pair, detached signature, verify with pinned key
+node dist/src/cli.js snapshot keygen --out .recant/keys
+node dist/src/cli.js snapshot --out snapshots/ --sign-key .recant/keys/snapshot-private.pem
+node dist/src/cli.js snapshot verify snapshots/manifest.json --public-key .recant/keys/snapshot-public.pem
 ```
 
 Every verdict now carries `coverage` (sources, per-source `sourceSync` with
@@ -176,6 +178,11 @@ library-only DKG-Wiki adapter: no second server, no write tool.
 Incremental sync stores one cursor per source, an append-only run log and the
 quarantine reason list. `--limit` does not advance the cursor; `--dry-run`
 writes nothing; Retraction Watch uses the file's mtime+size as its cursor.
+
+Snapshots are SHA-256 manifests. `--sign-key` adds an Ed25519 detached signature
+over the exact manifest bytes; `snapshot verify` accepts the embedded key or a
+pinned `--public-key`. Pin the public key out-of-band for authenticity.
+Evidence-kit remains a DKG Knowledge Asset verifier, not a manifest signer.
 
 ### Use it from an AI agent (MCP)
 

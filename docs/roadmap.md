@@ -18,6 +18,7 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [x] Incremental sync: per-source cursors, `ingest_runs`, `quarantine`, `--since` and a Retraction Watch file cursor.
 - [x] PubMed, Europe PMC, Crossref and OpenAlex importers with injectable fetch and fixture tests.
 - [x] `recant explain`, coverage metadata, `recant doctor` and `recant snapshot`.
+- [x] Ed25519 detached snapshot signatures: keygen, sign and verify with an embedded or pinned public key; evidence-kit stays a DKG KA verifier.
 - [x] Per-source coverage freshness: `sourceSync` with last sync and cursor from the sync store.
 - [x] Gold-set harness with a synthetic set and CSV export.
 - [x] Library-only DKG-Wiki adapter (`createRecantModule`).
