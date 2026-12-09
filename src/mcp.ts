@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { checkSources, MAX_SOURCES_PER_CHECK, type CheckResult } from './check.js';
 import type { Register } from './register.js';
+import type { SyncStore } from './sync.js';
 import { authorityOf, emptyTrustRegistry, type TrustRegistry } from './trust.js';
 import type {
 	Corroboration,
@@ -14,6 +15,7 @@ import type {
 
 export interface McpOptions {
 	trust?: TrustRegistry;
+	sync?: SyncStore;
 }
 
 /**
@@ -90,6 +92,7 @@ export interface AgentVerdict {
 	corroboration: Corroboration;
 	coverage: {
 		sources: string[];
+		sourceSync?: Array<{ source: string; lastSyncedAt?: string; cursor?: string }>;
 		lastSyncedAt?: string;
 		entityType: 'paper' | 'other';
 		venueInCoverage: boolean;
@@ -203,6 +206,19 @@ export function sanitizeCheckResult(result: CheckResult, trust: TrustRegistry): 
 				corroboration: v.corroboration,
 				coverage: {
 					sources: v.coverage.sources.filter((s) => /^[a-z0-9-]{1,40}$/.test(s)),
+					...(v.coverage.sourceSync
+						? {
+								sourceSync: v.coverage.sourceSync
+									.filter((entry) => /^[a-z0-9-]{1,40}$/.test(entry.source))
+									.map((entry) => ({
+										source: entry.source,
+										...(entry.lastSyncedAt ? { lastSyncedAt: entry.lastSyncedAt } : {}),
+										...(entry.cursor && /^[A-Za-z0-9._:-]{1,80}$/.test(entry.cursor)
+											? { cursor: entry.cursor }
+											: {}),
+									})),
+							}
+						: {}),
 					...(v.coverage.lastSyncedAt ? { lastSyncedAt: v.coverage.lastSyncedAt } : {}),
 					entityType: v.coverage.entityType,
 					venueInCoverage: v.coverage.venueInCoverage,
@@ -292,7 +308,7 @@ export async function handleMessage(
 						...(text ? { text } : {}),
 						...(identifiers ? { identifiers } : {}),
 					},
-					{ trust: options.trust },
+					{ trust: options.trust, sync: options.sync },
 				);
 				const safe = sanitizeCheckResult(result, options.trust ?? emptyTrustRegistry());
 				return reply(id, {

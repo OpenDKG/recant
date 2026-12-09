@@ -1,7 +1,8 @@
 import { extractIdentifiers, parseIdentifier } from './identifiers.js';
 import type { Register } from './register.js';
+import type { SyncStore } from './sync.js';
 import type { TrustRegistry } from './trust.js';
-import type { Alias, Coverage, SourceIdentifier, SourceVerdict } from './types.js';
+import type { Alias, Coverage, CoverageSource, SourceIdentifier, SourceVerdict } from './types.js';
 import { computeVerdicts } from './verdict.js';
 
 export interface CheckRequest {
@@ -22,6 +23,8 @@ export const MAX_SOURCES_PER_CHECK = 200;
 
 export interface CheckOptions {
 	trust?: TrustRegistry;
+	/** Sync state used for per-source coverage freshness. */
+	sync?: SyncStore;
 }
 
 export async function checkSources(
@@ -57,16 +60,36 @@ export async function checkSources(
 	const notices = lookupSubjects.size > 0 ? await register.lookup([...lookupSubjects]) : [];
 	const info = register.info ? await register.info() : undefined;
 	const sourceSet = new Set<string>([info?.backend ?? 'local']);
+	const syncCursors = options.sync
+		? await options.sync.listCursors().catch(() => [])
+		: [];
+	for (const cursor of syncCursors) sourceSet.add(cursor.source);
+	const sourceSync: CoverageSource[] = syncCursors.map((cursor) => ({
+		source: cursor.source,
+		lastSyncedAt: cursor.updatedAt,
+		...(cursor.cursor ? { cursor: cursor.cursor } : {}),
+	}));
+	if (sourceSync.length === 0 && info?.lastModified) {
+		sourceSync.push({ source: info.backend, lastSyncedAt: info.lastModified });
+	}
+	const timestamps = [info?.lastModified, ...syncCursors.map((cursor) => cursor.updatedAt)].filter(
+		(value): value is string => Boolean(value),
+	);
+	const lastSyncedAt = timestamps.sort().at(-1);
 	for (const notice of notices) {
 		if (notice.importSource && /^[a-z0-9-]{1,40}$/.test(notice.importSource)) sourceSet.add(notice.importSource);
 	}
 	const sources = [...sourceSet].sort();
+	const baseCoverage = {
+		sources,
+		...(sourceSync.length > 0 ? { sourceSync } : {}),
+		...(lastSyncedAt ? { lastSyncedAt } : {}),
+	};
 	const coverageBySubject = new Map(
 		subjects.map((subject, i) => {
 			const input = inputs[i]!;
 			const coverage: Coverage = {
-				sources,
-				...(info?.lastModified ? { lastSyncedAt: info.lastModified } : {}),
+				...baseCoverage,
 				entityType: input.scheme === 'url' ? 'other' : 'paper',
 				venueInCoverage: input.scheme !== 'url',
 				outOfScope: false,
@@ -78,7 +101,7 @@ export async function checkSources(
 		trust: options.trust,
 		aliases,
 		coverage: (subject) => coverageBySubject.get(subject) ?? {
-			sources,
+			...baseCoverage,
 			entityType: 'other',
 			venueInCoverage: false,
 			outOfScope: false,

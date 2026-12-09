@@ -16,7 +16,7 @@ import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
 import { LocalRegister, recordAll } from './register.js';
 import { createSnapshot, formatSnapshot } from './snapshot.js';
-import { runSync, syncStoreFromEnv } from './sync.js';
+import { runSync, optionalSyncStoreFromEnv, syncStoreFromEnv } from './sync.js';
 import { authorityOf, TrustStore } from './trust.js';
 import type { Alias, Notice } from './types.js';
 
@@ -128,7 +128,10 @@ async function main(argv: string[]): Promise<number> {
 	}
 
 	if (command === 'mcp') {
-		serveStdio(registerFromEnv(), { trust: await trustFromEnv() });
+		serveStdio(registerFromEnv(), {
+			trust: await trustFromEnv(),
+			sync: optionalSyncStoreFromEnv(),
+		});
 		return -1; // keep running
 	}
 
@@ -293,7 +296,10 @@ async function main(argv: string[]): Promise<number> {
 			console.error('Nothing to check. Pass identifiers or pipe text in.');
 			return 2;
 		}
-		const result = await checkSources(registerFromEnv(), { text }, { trust: await trustFromEnv() });
+		const result = await checkSources(registerFromEnv(), { text }, {
+			trust: await trustFromEnv(),
+			sync: optionalSyncStoreFromEnv(),
+		});
 		console.log(values.json ? JSON.stringify(result, null, 2) : formatCheck(result));
 		return result.results.some((r) => r.verdict === 'do-not-cite') ? 1 : 0;
 	}

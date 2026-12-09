@@ -61,6 +61,7 @@ export interface SyncState {
 
 export interface SyncStore {
 	load(): Promise<SyncState>;
+	listCursors(): Promise<SyncCursor[]>;
 	getCursor(source: string): Promise<SyncCursor | undefined>;
 	saveCursor(cursor: SyncCursor): Promise<void>;
 	recordRun(run: IngestRun): Promise<void>;
@@ -165,6 +166,10 @@ export class LocalSyncStore implements SyncStore {
 
 	async getCursor(source: string): Promise<SyncCursor | undefined> {
 		return (await this.readCursors()).find((cursor) => cursor.source === source);
+	}
+
+	async listCursors(): Promise<SyncCursor[]> {
+		return this.readCursors();
 	}
 
 	async saveCursor(cursor: SyncCursor): Promise<void> {
@@ -275,6 +280,18 @@ export class SqliteSyncStore implements SyncStore {
 					lastRunId: row.last_run_id,
 				}
 			: undefined;
+	}
+
+	async listCursors(): Promise<SyncCursor[]> {
+		const rows = this.db
+			.prepare('SELECT source, cursor, updated_at, last_run_id FROM sync_cursors ORDER BY source')
+			.all() as Array<{ source: string; cursor: string | null; updated_at: string; last_run_id: string }>;
+		return rows.map((row) => ({
+			source: row.source,
+			...(row.cursor ? { cursor: row.cursor } : {}),
+			updatedAt: row.updated_at,
+			lastRunId: row.last_run_id,
+		}));
 	}
 
 	async saveCursor(cursor: SyncCursor): Promise<void> {
@@ -397,6 +414,15 @@ export function syncStoreFromEnv(env: NodeJS.ProcessEnv = process.env): SyncStor
 	if (backend === 'sqlite') return SqliteSyncStore.openSync(env.RECANT_DB ?? '.recant/notices.sqlite');
 	if (backend === 'local') return new LocalSyncStore(env.RECANT_SYNC ?? '.recant/sync');
 	throw new Error('incremental sync needs RECANT_BACKEND=local or sqlite; DKG sync state is not implemented yet');
+}
+
+/** Coverage must not fail a lookup just because sync state is unavailable (e.g. the DKG backend). */
+export function optionalSyncStoreFromEnv(env: NodeJS.ProcessEnv = process.env): SyncStore | undefined {
+	try {
+		return syncStoreFromEnv(env);
+	} catch {
+		return undefined;
+	}
 }
 
 const SYNC_SOURCES = new Set([

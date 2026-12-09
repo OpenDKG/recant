@@ -8,6 +8,7 @@ import { DkgClient } from '../src/dkg.js';
 import { createNotice } from '../src/notice.js';
 import { noticeToQuads, type Quad } from '../src/rdf.js';
 import { DkgRegister, kaName, LocalRegister } from '../src/register.js';
+import { LocalSyncStore } from '../src/sync.js';
 import { createTrustRegistry } from '../src/trust.js';
 import type { Alias } from '../src/types.js';
 
@@ -101,6 +102,30 @@ test('checkSources attaches coverage and flags uncovered or out-of-scope results
 		const out = await checkSources(reg, { identifiers: ['10.5555/abc.123'] }, { trust: scoped });
 		assert.equal(out.results[0]!.coverage.outOfScope, true);
 		assert.match(formatCheck(out), /coverage: issuer authority is out of scope/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('coverage includes per-source sync freshness', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const reg = new LocalRegister(join(dir, 'notices.jsonl'));
+		await reg.record(notice);
+		const sync = new LocalSyncStore(join(dir, 'sync'));
+		await sync.saveCursor({
+			source: 'pubmed',
+			cursor: '2030-01-01',
+			updatedAt: '2030-01-01T00:00:00.000Z',
+			lastRunId: 'sync:coverage',
+		});
+		const result = await checkSources(reg, { identifiers: ['10.5555/abc.123'] }, { trust, sync });
+		const coverage = result.results[0]!.coverage;
+		assert.ok(coverage.sources.includes('pubmed'));
+		assert.deepEqual(coverage.sourceSync, [
+			{ source: 'pubmed', lastSyncedAt: '2030-01-01T00:00:00.000Z', cursor: '2030-01-01' },
+		]);
+		assert.equal(coverage.lastSyncedAt, '2030-01-01T00:00:00.000Z');
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

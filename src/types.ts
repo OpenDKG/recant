@@ -127,10 +127,20 @@ export interface Corroboration {
 	issuers: string[];
 }
 
+/** One upstream source and the last time this installation synced it. */
+export interface CoverageSource {
+	source: string;
+	lastSyncedAt?: string;
+	/** The source's own cursor, e.g. an ISO day or a file mtime:size. */
+	cursor?: string;
+}
+
 /** What the register actually covers for this verdict, so "no notices" is not read as "checked clean". */
 export interface Coverage {
 	/** Backend plus the import sources that contributed to this subject. */
 	sources: string[];
+	/** Per-source freshness from the sync state, when a sync state is available. */
+	sourceSync?: CoverageSource[];
 	/** ISO timestamp of the last local write, when the backend can report it. */
 	lastSyncedAt?: string;
 	entityType: 'paper' | 'other';
