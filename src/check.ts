@@ -1,7 +1,7 @@
 import { extractIdentifiers, parseIdentifier } from './identifiers.js';
 import type { Register } from './register.js';
 import type { TrustRegistry } from './trust.js';
-import type { Alias, SourceIdentifier, SourceVerdict } from './types.js';
+import type { Alias, Coverage, SourceIdentifier, SourceVerdict } from './types.js';
 import { computeVerdicts } from './verdict.js';
 
 export interface CheckRequest {
@@ -55,7 +55,35 @@ export async function checkSources(
 		}
 	}
 	const notices = lookupSubjects.size > 0 ? await register.lookup([...lookupSubjects]) : [];
-	const verdicts = computeVerdicts(subjects, notices, { trust: options.trust, aliases });
+	const info = register.info ? await register.info() : undefined;
+	const sourceSet = new Set<string>([info?.backend ?? 'local']);
+	for (const notice of notices) {
+		if (notice.importSource && /^[a-z0-9-]{1,40}$/.test(notice.importSource)) sourceSet.add(notice.importSource);
+	}
+	const sources = [...sourceSet].sort();
+	const coverageBySubject = new Map(
+		subjects.map((subject, i) => {
+			const input = inputs[i]!;
+			const coverage: Coverage = {
+				sources,
+				...(info?.lastModified ? { lastSyncedAt: info.lastModified } : {}),
+				entityType: input.scheme === 'url' ? 'other' : 'paper',
+				venueInCoverage: input.scheme !== 'url',
+				outOfScope: false,
+			};
+			return [subject, coverage] as const;
+		}),
+	);
+	const verdicts = computeVerdicts(subjects, notices, {
+		trust: options.trust,
+		aliases,
+		coverage: (subject) => coverageBySubject.get(subject) ?? {
+			sources,
+			entityType: 'other',
+			venueInCoverage: false,
+			outOfScope: false,
+		},
+	});
 	return {
 		checked: inputs.length,
 		unrecognised,
@@ -85,7 +113,12 @@ export function formatCheck(result: CheckResult): string {
 			const via = r.matchedViaAlias
 				? `\n    matched via ${r.matchedViaAlias.kind}: ${r.matchedViaAlias.iri}`
 				: '';
-			return `[${label[r.verdict]}] ${r.input.scheme}:${r.input.value}\n    ${r.summary}${via}${instead}`;
+			const coverage = r.coverage.outOfScope
+				? '\n    coverage: issuer authority is out of scope'
+				: !r.coverage.venueInCoverage
+					? '\n    coverage: source type not covered (papers only)'
+					: '';
+			return `[${label[r.verdict]}] ${r.input.scheme}:${r.input.value}\n    ${r.summary}${via}${coverage}${instead}`;
 		});
 	if (result.unrecognised.length > 0) lines.push(`Could not read: ${result.unrecognised.join(', ')}`);
 	return lines.join('\n');

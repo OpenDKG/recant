@@ -1,26 +1,39 @@
 #!/usr/bin/env node
 import { createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { checkSources, formatCheck } from './check.js';
 import { registerFromEnv, trustFromEnv, trustPathFromEnv } from './config.js';
+import { formatDoctor, runDoctor } from './doctor.js';
+import { formatExplain } from './explain.js';
 import { resolveIssuerId } from './identity.js';
 import { importRetractionWatchStream } from './importers/retraction-watch.js';
+import { importPubmed, parsePubmedXml, pubmedArticlesToReport } from './importers/pubmed.js';
+import { europePmcToReport, importEuropePmc, parseEuropePmcResults } from './importers/europepmc.js';
+import { crossrefWorksToReport, importCrossref, parseCrossrefWorks } from './importers/crossref.js';
+import { importOpenAlex, openAlexToReport, parseOpenAlexWorks } from './importers/openalex.js';
 import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
+import { createSnapshot, formatSnapshot } from './snapshot.js';
 import { authorityOf, TrustStore } from './trust.js';
-import type { Alias } from './types.js';
+import type { Alias, Notice } from './types.js';
 
 const HELP = `recant: check sources against a shared register of retractions and corrections
 
 Usage:
   recant check [--json] <text or identifiers...>   (or pipe text on stdin)
+  recant explain <identifier> [--json]              (show how a verdict was reached)
   recant add --subject <id> --kind <kind> --date YYYY-MM-DD --evidence <url>
              --issuer <issuer-kind> [--issuer-id <id>] [--issuer-name <name>]
              [--issn <issn>] [--reason <text>]
              [--rating <rating>] [--replacement <id>] [--by <recorder>]
   recant trust add <issuerId> --tier <tier> [--scope <scope>...] [--name <name>]
   recant trust list [--json]
+  recant doctor [--json]                            (check local formats and counts)
+  recant snapshot --out <dir> [--json]              (write an unsigned SHA-256 manifest)
   recant import retraction-watch <file.csv> [--limit N] [--dry-run]
+  recant import pubmed|europepmc|crossref|openalex [--fixture <file>] [--query <q>]
+             [--limit N] [--dry-run]
   recant mcp                                        (MCP server on stdio)
 
 Kinds:    retraction, correction, expression-of-concern, withdrawal, reinstatement, fact-check
@@ -38,6 +51,68 @@ async function readStdin(): Promise<string> {
 	return Buffer.concat(chunks).toString('utf8');
 }
 
+interface ApiImportReport {
+	notices: Notice[];
+	aliases: Alias[];
+	skipped: { record: number; reason: string }[];
+}
+
+interface ApiImportOptions {
+	limit?: number;
+	query?: string;
+	baseUrl?: string;
+	apiKey?: string;
+	mailto?: string;
+	recordedBy?: string;
+}
+
+async function readApiFixture(
+	source: string,
+	file: string,
+	recordedBy: string | undefined,
+): Promise<ApiImportReport> {
+	const text = await readFile(file, 'utf8');
+	switch (source) {
+		case 'pubmed':
+			return pubmedArticlesToReport(parsePubmedXml(text), { ...(recordedBy ? { recordedBy } : {}) });
+		case 'europepmc':
+			return europePmcToReport(parseEuropePmcResults(JSON.parse(text)));
+		case 'crossref':
+			return crossrefWorksToReport(parseCrossrefWorks(JSON.parse(text)), {
+				...(recordedBy ? { recordedBy } : {}),
+			});
+		case 'openalex':
+			return openAlexToReport(parseOpenAlexWorks(JSON.parse(text)));
+		default:
+			throw new Error(`Unknown import source "${source}"`);
+	}
+}
+
+async function runApiImport(source: string, options: ApiImportOptions): Promise<ApiImportReport> {
+	const common = {
+		...(options.limit !== undefined ? { limit: options.limit } : {}),
+		...(options.query ? { query: options.query } : {}),
+		...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+		...(options.apiKey ? { apiKey: options.apiKey } : {}),
+	};
+	switch (source) {
+		case 'pubmed':
+			return importPubmed({ ...common, ...(options.recordedBy ? { recordedBy: options.recordedBy } : {}) });
+		case 'europepmc':
+			return importEuropePmc(common);
+		case 'crossref':
+			return importCrossref({
+				...common,
+				...(options.mailto ? { mailto: options.mailto } : {}),
+				...(options.recordedBy ? { recordedBy: options.recordedBy } : {}),
+			});
+		case 'openalex':
+			return importOpenAlex(common);
+		default:
+			throw new Error(`Unknown import source "${source}"`);
+	}
+}
+
 async function main(argv: string[]): Promise<number> {
 	const [command, ...rest] = argv;
 	if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -48,6 +123,33 @@ async function main(argv: string[]): Promise<number> {
 	if (command === 'mcp') {
 		serveStdio(registerFromEnv(), { trust: await trustFromEnv() });
 		return -1; // keep running
+	}
+
+	if (command === 'doctor') {
+		const { values } = parseArgs({
+			args: rest,
+			options: { json: { type: 'boolean', default: false } },
+		});
+		const report = await runDoctor();
+		console.log(values.json ? JSON.stringify(report, null, 2) : formatDoctor(report));
+		return report.ok ? 0 : 1;
+	}
+
+	if (command === 'snapshot') {
+		const { values } = parseArgs({
+			args: rest,
+			options: {
+				out: { type: 'string' },
+				json: { type: 'boolean', default: false },
+			},
+		});
+		if (!values.out) {
+			console.error('Usage: recant snapshot --out <dir> [--json]');
+			return 2;
+		}
+		const { manifest, manifestPath } = await createSnapshot({ outDir: values.out });
+		console.log(values.json ? JSON.stringify(manifest, null, 2) : formatSnapshot(manifest, manifestPath));
+		return 0;
 	}
 
 	if (command === 'trust') {
@@ -107,6 +209,27 @@ async function main(argv: string[]): Promise<number> {
 		const result = await checkSources(registerFromEnv(), { text }, { trust: await trustFromEnv() });
 		console.log(values.json ? JSON.stringify(result, null, 2) : formatCheck(result));
 		return result.results.some((r) => r.verdict === 'do-not-cite') ? 1 : 0;
+	}
+
+	if (command === 'explain') {
+		const { values, positionals } = parseArgs({
+			args: rest,
+			options: { json: { type: 'boolean', default: false } },
+			allowPositionals: true,
+		});
+		const raw = positionals[0];
+		if (!raw) {
+			console.error('Usage: recant explain <identifier> [--json]');
+			return 2;
+		}
+		const result = await checkSources(registerFromEnv(), { identifiers: [raw] }, { trust: await trustFromEnv() });
+		const explained = result.results[0];
+		if (!explained) {
+			console.error(`Could not read "${raw}" as a DOI, arXiv id, PubMed id or URL.`);
+			return 2;
+		}
+		console.log(values.json ? JSON.stringify(explained, null, 2) : formatExplain(explained));
+		return 0;
 	}
 
 	if (command === 'add') {
@@ -171,75 +294,156 @@ async function main(argv: string[]): Promise<number> {
 				limit: { type: 'string' },
 				'dry-run': { type: 'boolean', default: false },
 				by: { type: 'string' },
+				fixture: { type: 'string' },
+				query: { type: 'string' },
+				'api-key': { type: 'string' },
+				mailto: { type: 'string' },
+				'base-url': { type: 'string' },
 			},
 			allowPositionals: true,
 		});
 		const [source, file] = positionals;
-		if (source !== 'retraction-watch' || !file) {
-			console.error('Usage: recant import retraction-watch <file.csv> [--limit N] [--dry-run]');
+		const importUsage =
+			'Usage: recant import retraction-watch <file.csv> [--limit N] [--dry-run]\n' +
+			'       recant import pubmed|europepmc|crossref|openalex [--fixture <file>] [--query <q>] [--limit N] [--dry-run]';
+		if (!source) {
+			console.error(importUsage);
 			return 2;
 		}
 		const limit = values.limit ? Number.parseInt(values.limit, 10) : undefined;
-		const importerId = 'importer:retraction-watch';
-		if (!(await trustFromEnv()).entries.has(importerId)) {
+		const limitOption = limit !== undefined && Number.isFinite(limit) ? { limit } : {};
+
+		if (source === 'retraction-watch') {
+			if (!file) {
+				console.error(importUsage);
+				return 2;
+			}
+			const importerId = 'importer:retraction-watch';
+			if (!(await trustFromEnv()).entries.has(importerId)) {
+				console.error(
+					`hint: ${importerId} is not in the trust registry; imported notices stay unverified (caution). ` +
+						`Run: recant trust add ${importerId} --tier tier-1 --scope global`,
+				);
+			}
+			const register = values['dry-run'] ? undefined : registerFromEnv();
+			let parsed = 0;
+			let recorded = 0;
+			let replaced = 0;
+			let duplicates = 0;
+			let aliases = 0;
+			let aliasesStored = 0;
+			let skipped = 0;
+			const firstSkipped: { record: number; reason: string }[] = [];
+			const pendingAliases: Alias[] = [];
+			const flushAliases = async () => {
+				if (!register?.recordAliases || pendingAliases.length === 0) return;
+				aliasesStored += await register.recordAliases(pendingAliases.splice(0));
+			};
+			for await (const event of importRetractionWatchStream(createReadStream(file), {
+				...limitOption,
+				...(values.by ? { recordedBy: values.by } : {}),
+			})) {
+				if (event.notice) {
+					parsed++;
+					if (register) {
+						const result = await register.record(event.notice);
+						if (result.status === 'duplicate') duplicates++;
+						else {
+							recorded++;
+							if (result.status === 'replaced') replaced++;
+						}
+					}
+				}
+				if (event.alias) {
+					aliases++;
+					if (register) {
+						pendingAliases.push(event.alias);
+						if (pendingAliases.length >= 500) await flushAliases();
+					}
+				}
+				if (event.skipped) {
+					skipped++;
+					if (firstSkipped.length < 10) firstSkipped.push(event.skipped);
+				}
+			}
+			await flushAliases();
+			console.log(
+				JSON.stringify(
+					{
+						parsed,
+						recorded,
+						replaced,
+						duplicates,
+						aliases,
+						aliasesStored,
+						skipped,
+						firstSkipped,
+						dryRun: values['dry-run'],
+					},
+					null,
+					2,
+				),
+			);
+			return 0;
+		}
+
+		const apiSources = new Set(['pubmed', 'europepmc', 'crossref', 'openalex']);
+		if (!apiSources.has(source)) {
+			console.error(importUsage);
+			return 2;
+		}
+		const apiKey =
+			values['api-key'] ??
+			(source === 'pubmed' ? process.env.PUBMED_API_KEY : source === 'openalex' ? process.env.OPENALEX_API_KEY : undefined);
+		const report = values.fixture
+			? await readApiFixture(source, values.fixture, values.by)
+			: await runApiImport(source, {
+					...limitOption,
+					...(values.query ? { query: values.query } : {}),
+					...(values['base-url'] ? { baseUrl: values['base-url'] } : {}),
+					...(apiKey ? { apiKey } : {}),
+					...(values.mailto ? { mailto: values.mailto } : {}),
+					...(values.by ? { recordedBy: values.by } : {}),
+				});
+		if (
+			(source === 'pubmed' || source === 'crossref') &&
+			!(await trustFromEnv()).entries.has(`importer:${source}`)
+		) {
 			console.error(
-				`hint: ${importerId} is not in the trust registry; imported notices stay unverified (caution). ` +
-					`Run: recant trust add ${importerId} --tier tier-1 --scope global`,
+				`hint: importer:${source} is not in the trust registry; imported notices stay unverified (caution). ` +
+					`Run: recant trust add importer:${source} --tier tier-1 --scope global`,
 			);
 		}
 		const register = values['dry-run'] ? undefined : registerFromEnv();
-		let parsed = 0;
 		let recorded = 0;
 		let replaced = 0;
 		let duplicates = 0;
-		let aliases = 0;
 		let aliasesStored = 0;
-		let skipped = 0;
-		const firstSkipped: { record: number; reason: string }[] = [];
-		const pendingAliases: Alias[] = [];
-		const flushAliases = async () => {
-			if (!register?.recordAliases || pendingAliases.length === 0) return;
-			aliasesStored += await register.recordAliases(pendingAliases.splice(0));
-		};
-		for await (const event of importRetractionWatchStream(createReadStream(file), {
-			...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
-			...(values.by ? { recordedBy: values.by } : {}),
-		})) {
-			if (event.notice) {
-				parsed++;
-				if (register) {
-					const result = await register.record(event.notice);
-					if (result.status === 'duplicate') duplicates++;
-					else {
-						recorded++;
-						if (result.status === 'replaced') replaced++;
-					}
+		if (register) {
+			for (const notice of report.notices) {
+				const result = await register.record(notice);
+				if (result.status === 'duplicate') duplicates++;
+				else {
+					recorded++;
+					if (result.status === 'replaced') replaced++;
 				}
 			}
-			if (event.alias) {
-				aliases++;
-				if (register) {
-					pendingAliases.push(event.alias);
-					if (pendingAliases.length >= 500) await flushAliases();
-				}
-			}
-			if (event.skipped) {
-				skipped++;
-				if (firstSkipped.length < 10) firstSkipped.push(event.skipped);
+			if (register.recordAliases && report.aliases.length > 0) {
+				aliasesStored = await register.recordAliases(report.aliases);
 			}
 		}
-		await flushAliases();
 		console.log(
 			JSON.stringify(
 				{
-					parsed,
+					source,
+					parsed: report.notices.length,
 					recorded,
 					replaced,
 					duplicates,
-					aliases,
+					aliases: report.aliases.length,
 					aliasesStored,
-					skipped,
-					firstSkipped,
+					skipped: report.skipped.length,
+					firstSkipped: report.skipped.slice(0, 10),
 					dryRun: values['dry-run'],
 				},
 				null,

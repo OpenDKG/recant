@@ -29,13 +29,20 @@ export interface Register {
 	aliases?(subjects: readonly string[]): Promise<Alias[]>;
 	/** Persist alias links; returns how many were new. */
 	recordAliases?(aliases: readonly Alias[]): Promise<number>;
+	/** Backend name and last local write time, used for coverage metadata. */
+	info?(): Promise<RegisterInfo>;
+}
+
+export interface RegisterInfo {
+	backend: string;
+	lastModified?: string;
 }
 
 function aliasKey(alias: Alias): string {
 	return `${alias.kind}\n${alias.from}\n${alias.to}`;
 }
 
-function normaliseAlias(alias: Alias): Alias | undefined {
+export function normaliseAlias(alias: Alias): Alias | undefined {
 	if (!alias || typeof alias.from !== 'string' || typeof alias.to !== 'string') return undefined;
 	if (!isSafeIri(alias.from) || !isSafeIri(alias.to)) return undefined;
 	if (!ALIAS_KINDS.includes(alias.kind) || alias.from === alias.to) return undefined;
@@ -178,6 +185,16 @@ export class LocalRegister implements Register {
 		return (await this.load()).size;
 	}
 
+	async info(): Promise<RegisterInfo> {
+		try {
+			const s = await stat(this.path);
+			return { backend: 'local', lastModified: s.mtime.toISOString() };
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { backend: 'local' };
+			throw error;
+		}
+	}
+
 	private async loadAliases(): Promise<Map<string, Alias>> {
 		const snapshot = await this.fileSnapshot(this.aliasPath);
 		const unchanged =
@@ -231,6 +248,10 @@ export class LocalRegister implements Register {
 		return [...(await this.loadAliases()).values()].filter(
 			(alias) => wanted.has(alias.from) || wanted.has(alias.to),
 		);
+	}
+
+	async aliasCount(): Promise<number> {
+		return (await this.loadAliases()).size;
 	}
 
 	async recordAliases(aliases: readonly Alias[]): Promise<number> {
@@ -304,5 +325,9 @@ export class DkgRegister implements Register {
 			for (const n of bindingsToNotices(result).notices) out.set(n.id, n);
 		}
 		return [...out.values()];
+	}
+
+	async info(): Promise<RegisterInfo> {
+		return { backend: 'dkg' };
 	}
 }

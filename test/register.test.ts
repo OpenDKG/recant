@@ -73,6 +73,39 @@ test('an id collision keeps the strongest observation, in either write order', a
 	}
 });
 
+test('checkSources attaches coverage and flags uncovered or out-of-scope results', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
+	try {
+		const reg = new LocalRegister(join(dir, 'notices.jsonl'));
+		await reg.record(notice);
+
+		const result = await checkSources(
+			reg,
+			{ identifiers: ['10.5555/abc.123', 'https://example.com/blog'] },
+			{ trust },
+		);
+		const doi = result.results.find((r) => r.input.scheme === 'doi')!;
+		assert.deepEqual(doi.coverage.sources, ['local']);
+		assert.equal(doi.coverage.entityType, 'paper');
+		assert.equal(doi.coverage.venueInCoverage, true);
+		assert.ok(doi.coverage.lastSyncedAt);
+		assert.equal(doi.coverage.outOfScope, false);
+		const url = result.results.find((r) => r.input.scheme === 'url')!;
+		assert.equal(url.coverage.entityType, 'other');
+		assert.equal(url.coverage.venueInCoverage, false);
+		assert.match(formatCheck(result), /coverage: source type not covered \(papers only\)/);
+
+		const scoped = createTrustRegistry([
+			{ issuerId: 'issuer:example-press', tier: 'tier-1', scopes: ['doi:10.1038'], name: 'Example Press' },
+		]);
+		const out = await checkSources(reg, { identifiers: ['10.5555/abc.123'] }, { trust: scoped });
+		assert.equal(out.results[0]!.coverage.outOfScope, true);
+		assert.match(formatCheck(out), /coverage: issuer authority is out of scope/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('same-work aliases expand at lookup and report matchedViaAlias', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-'));
 	try {

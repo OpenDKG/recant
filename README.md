@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft, v0.1.1 prototype.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, Retraction Watch importer and MCP server work and are covered by 66 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft, v0.2.0 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 107 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.1.0:** notice ids changed. Delete `.recant/` and re-import your sources; old DKG Knowledge Assets without an issuer id are rejected.
 
@@ -82,7 +82,7 @@ Verdicts:
 
 ## Quick start
 
-Requires Node.js 22 or later.
+Requires Node.js 22 or later. The opt-in SQLite backend requires Node 24+ with `node:sqlite`; JSONL remains the default.
 
 ```bash
 git clone https://github.com/OpenDKG/recant.git
@@ -133,6 +133,33 @@ recant trust list
 - Manual notices are recorded under `local:<uuid>` from `.recant/identity.json` (override with `RECANT_ISSUER_ID`). Without a registry entry they are advisory.
 - `--issn` lets a journal claim authority for a notice whose subject DOI belongs to that journal.
 
+### v0.2 data layer
+
+The night-shift branch adds the local v0.2 capabilities:
+
+```bash
+# SQLite instead of JSONL (Node 24+; JSONL stays the default)
+RECANT_BACKEND=sqlite node dist/src/cli.js doctor
+
+# Scholarly importers: live, or from a saved fixture for offline tests
+node dist/src/cli.js import pubmed --fixture pubmed.xml
+node dist/src/cli.js import europepmc --fixture europepmc.json
+node dist/src/cli.js import crossref --fixture crossref.json
+node dist/src/cli.js import openalex --fixture openalex.json
+
+# Explain a verdict, including cleared notices and scope decisions
+node dist/src/cli.js explain 10.5555/orig.0001
+
+# Write an unsigned SHA-256 snapshot manifest
+node dist/src/cli.js snapshot --out snapshots/
+```
+
+Every verdict now carries `coverage` (sources, lastSyncedAt, entityType,
+venueInCoverage, outOfScope), and every retraction carries an explain trace.
+The gold-set harness lives in `test/eval/`; the real 500 + 500 + 50 cases can
+be added without code changes. `createRecantModule` is the library-only
+DKG-Wiki adapter: no second server, no write tool.
+
 ### Use it from an AI agent (MCP)
 
 ```json
@@ -155,8 +182,9 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RECANT_BACKEND` | `local` | `local` or `dkg` |
-| `RECANT_STORE` | `.recant/notices.jsonl` | Local register file |
+| `RECANT_BACKEND` | `local` | `local`, `sqlite` or `dkg` |
+| `RECANT_STORE` | `.recant/notices.jsonl` | Local JSONL register file |
+| `RECANT_DB` | `.recant/notices.sqlite` | SQLite register file when `RECANT_BACKEND=sqlite` |
 | `DKG_URL` | `http://127.0.0.1:9200` | DKG V10 node |
 | `DKG_TOKEN` | — | Agent-scoped bearer token (never the node-admin token) |
 | `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |
@@ -164,6 +192,8 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 | `RECANT_TRUST` | `.recant/trust.json` | Local trust registry |
 | `RECANT_IDENTITY` | `.recant/identity.json` | Local issuer id for manual notices |
 | `RECANT_ISSUER_ID` | — | Override the identity file (CI, shared team identity) |
+| `PUBMED_API_KEY` | — | Optional PubMed E-utilities key (higher rate limit) |
+| `OPENALEX_API_KEY` | — | OpenAlex key for live alias enrichment |
 
 Each notice becomes one Knowledge Asset named `recant-notice-<hash>`. It is written to Working Memory, sealed, then shared to Shared Working Memory. Lookups are SPARQL queries over Shared Working Memory. The RDF mapping uses schema.org and PROV-O plus a small provisional vocabulary. See [docs/design.md](docs/design.md).
 
@@ -180,6 +210,8 @@ for (const r of result.results) console.log(r.verdict, r.input.value, r.summary)
 
 `computeVerdict` takes the same `trust` input. With no registry every issuer is unverified, which is the safe default.
 
+`createRecantModule({ register, trust })` is the library-only DKG-Wiki adapter. It exposes a read-only descriptor and `checkSources`, and deliberately no record/serve surface.
+
 ## Project layout
 
 ```
@@ -192,11 +224,18 @@ src/
   verdict.ts          chronological verdict engine with tier precedence
   rdf.ts              notice <-> RDF quads, injection-safe SPARQL
   dkg.ts              minimal DKG V10 HTTP client
-  register.ts         LocalRegister (JSONL) and DkgRegister
+  register.ts         LocalRegister (JSONL), DkgRegister and alias storage
+  sqlite.ts           opt-in SQLite backend (node:sqlite, WAL)
   check.ts            scan text, look up, format
+  explain.ts          verdict trace and recant explain
+  doctor.ts           local format and count checks
+  snapshot.ts         unsigned SHA-256 snapshot manifest
+  workspace.ts        library-only DKG-Wiki adapter
   mcp.ts              stdio MCP server (read-only)
   cli.ts              recant CLI
-  importers/          CSV parser and Retraction Watch importer
+  importers/          CSV, Retraction Watch, PubMed, Europe PMC, Crossref, OpenAlex
+test/
+  eval/               gold-set harness and synthetic cases
 docs/
   brief.md            OpenDKG project brief
   design.md           data model, RDF mapping, trust model

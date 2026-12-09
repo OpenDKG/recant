@@ -127,3 +127,33 @@ Each notice is one Knowledge Asset. The subject of every triple is the notice id
 Query rows come from other people's nodes. Each row is run back through `createNotice`, so the same validation applies, and its id is recomputed from its content, including `issuer.id`. A row whose stored id does not match is dropped, as is a row with no `issuerId`. A node can therefore not alter the kind, date, subject, evidence or issuer of an existing notice without the change showing up as a different observation.
 
 v0.1.0 Knowledge Assets have no `recant:issuerId` and are rejected by the recompute. There is no migration; delete the Context Graph data and re-import.
+
+## v0.2 development (night-shift branch)
+
+These are local, tested capabilities. They do not change the RDF mapping or the DKG routes.
+
+### Coverage and explain
+
+Every `SourceVerdict` carries `coverage`: the backend plus import sources that contributed, the store's last write time, `entityType`, `venueInCoverage` (false for an arbitrary URL) and `outOfScope`. `recant explain <identifier>` adds a `trace` with every notice considered, its effect (`active`, `cleared`, `superseded`, `recorded`), the reinstatement that cleared it, the alias hop and the effective trust tier.
+
+### Backends
+
+`RECANT_BACKEND=local` is the JSONL default. `RECANT_BACKEND=sqlite` uses `RECANT_DB` (default `.recant/notices.sqlite`) through a lazily loaded `node:sqlite` `DatabaseSync`: full notices are stored as JSON in `body` with indexed subject/issuer columns, aliases have their own table, and WAL is enabled. The schema version lives in `meta`; an unknown version is rejected with the delete-and-re-import rule. `node:sqlite` is not required unless the SQLite backend is selected, so Node 22 JSONL installs keep working.
+
+### Importers
+
+- **Retraction Watch**: streamed CSV, URLS evidence fallback, DOI–PMID aliases.
+- **PubMed**: E-utilities `Retraction Notice` via `CommentsCorrections RefType="RetractionOf"`; a `Retracted Publication` is only used when its notice is in the same batch, so the paper date never becomes the notice date.
+- **Europe PMC**: `Retraction of` records become dated notices; `Retraction in` and mixed records provide PMID–DOI aliases, never an invented notice date.
+- **Crossref**: `update-to` notice records; update types are normalised and an unknown value throws.
+- **OpenAlex**: alias enrichment and pulled-work count with `include_pulled=true`; never a notice, because `is_retracted` collapses kinds.
+
+All importers accept an injected `fetch`, and every test uses fixtures. Live calls are an explicit CLI action.
+
+### Evaluation and release aids
+
+`test/eval/` replays a JSON case set through `computeVerdict` and reports precision, recall and false-positive rate; the synthetic set covers every verdict path. `recant doctor` checks local formats and counts. `recant snapshot --out <dir>` writes an unsigned manifest with counts and SHA-256 hashes of the notice and alias files; signing through evidence-kit is still external.
+
+`createRecantModule` is the read-only DKG-Wiki entry point: it imports `checkSources` directly and exposes a descriptor with `check_sources` only. There is no second MCP server and no write path.
+
+Remaining external work: live DKG read graphs and async jobs, Verifiable Memory/TRAC publishing, evidence-kit signing, the DKG-Wiki/Sidekick/axiom-mcp-guard wiring, live API validation, and the real 500 + 500 + 50 gold set.
