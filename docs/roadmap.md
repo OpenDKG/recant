@@ -22,6 +22,8 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [x] Gold-set harness with a synthetic set and CSV export.
 - [x] Library-only DKG-Wiki adapter (`createRecantModule`).
 - [x] Live API smoke validation against PubMed, Europe PMC, Crossref and OpenAlex at `--limit 2`.
+- [x] Live shape validation at 100–200 records per source and a 200k SQLite benchmark; see [performance.md](performance.md).
+- [ ] Optimize the SQLite import/read path: multi-row INSERT, `synchronous=NORMAL`, avoid fetching the full JSON body before a verdict needs it.
 - [x] The real 500 retractions + 500 controls + 50 adversarial gold set, run locally; see [evaluation.md](evaluation.md).
 
 ## v0.2: make it real on the DKG

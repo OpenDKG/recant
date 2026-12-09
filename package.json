@@ -1,6 +1,6 @@
 {
   "name": "@opendkg/recant",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "A shared register of retractions, corrections and fact-check notices that AI agents can check before citing a source. Optional OriginTrail DKG V10 backend.",
   "author": "hottogo (https://github.com/hottogo)",
   "contributors": [
@@ -40,6 +40,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
     "eval:real": "npm run build && node dist/test/eval/real.js",
+    "bench:sqlite": "npm run build && node dist/test/bench/sqlite.js",
     "prepack": "npm run build"
   },
   "engines": {

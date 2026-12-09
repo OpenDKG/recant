@@ -143,7 +143,7 @@ export class SqliteRegister implements Register {
 		if (notices.length === 0) return counts;
 		const select = this.db.prepare('SELECT body FROM notices WHERE id = ?');
 		const insert = this.db.prepare(
-			`INSERT INTO notices
+			`INSERT OR IGNORE INTO notices
 			 (id, subject, kind, date, evidence_url, issuer_kind, issuer_id, recorded_at, body)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		);
@@ -153,23 +153,7 @@ export class SqliteRegister implements Register {
 		this.db.exec('BEGIN');
 		try {
 			for (const notice of notices) {
-				const existing = select.get(notice.id) as { body: string } | undefined;
-				if (existing) {
-					let previous: Notice;
-					try {
-						previous = JSON.parse(existing.body) as Notice;
-					} catch {
-						previous = notice;
-					}
-					if (!stronger(notice, previous)) {
-						counts.duplicates++;
-						continue;
-					}
-					update.run(notice.kind, notice.issuer.kind, notice.recordedAt, JSON.stringify(notice), notice.id);
-					counts.replaced++;
-					continue;
-				}
-				insert.run(
+				const inserted = insert.run(
 					notice.id,
 					notice.subject,
 					notice.kind,
@@ -180,7 +164,27 @@ export class SqliteRegister implements Register {
 					notice.recordedAt,
 					JSON.stringify(notice),
 				);
-				counts.recorded++;
+				if (Number(inserted.changes) === 1) {
+					counts.recorded++;
+					continue;
+				}
+				const existing = select.get(notice.id) as { body: string } | undefined;
+				if (!existing) {
+					// The row was ignored for a non-id constraint; surface it rather than lose it.
+					throw new Error(`SQLite refused notice ${notice.id}`);
+				}
+				let previous: Notice;
+				try {
+					previous = JSON.parse(existing.body) as Notice;
+				} catch {
+					previous = notice;
+				}
+				if (!stronger(notice, previous)) {
+					counts.duplicates++;
+					continue;
+				}
+				update.run(notice.kind, notice.issuer.kind, notice.recordedAt, JSON.stringify(notice), notice.id);
+				counts.replaced++;
 			}
 			this.db.exec('COMMIT');
 		} catch (error) {
