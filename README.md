@@ -164,8 +164,9 @@ node dist/src/cli.js sync status
 node dist/src/cli.js snapshot --out snapshots/
 ```
 
-Every verdict now carries `coverage` (sources, lastSyncedAt, entityType,
-venueInCoverage, outOfScope), and every retraction carries an explain trace.
+Every verdict now carries `coverage` (sources, per-source `sourceSync` with
+last sync and cursor, lastSyncedAt, entityType, venueInCoverage, outOfScope),
+and every retraction carries an explain trace.
 The gold-set harness lives in `test/eval/`; the local 1,050-case run is
 documented in [docs/evaluation.md](docs/evaluation.md) with 100% precision and
 recall. `createRecantModule` is the library-only DKG-Wiki adapter: no second
