@@ -23,7 +23,7 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [x] Library-only DKG-Wiki adapter (`createRecantModule`).
 - [x] Live API smoke validation against PubMed, Europe PMC, Crossref and OpenAlex at `--limit 2`.
 - [x] Live shape validation at 100–200 records per source and a 200k SQLite benchmark; see [performance.md](performance.md).
-- [ ] Further SQLite read-path optimization to approach p99 <5 ms; current 14.9 ms at 200k/100 identifiers.
+- [x] Further SQLite read-path optimization: warm p99 3.84 ms, cold first check 8.53 ms at 200k/100 identifiers.
 - [x] The real 500 retractions + 500 controls + 50 adversarial gold set, run locally; see [evaluation.md](evaluation.md).
 
 ## v0.2: make it real on the DKG
