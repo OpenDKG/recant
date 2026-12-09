@@ -51,10 +51,8 @@ export async function recordAll(
 	for (const notice of notices) {
 		const result = await register.record(notice);
 		if (result.status === 'duplicate') counts.duplicates++;
-		else {
-			counts.recorded++;
-			if (result.status === 'replaced') counts.replaced++;
-		}
+		else if (result.status === 'replaced') counts.replaced++;
+		else counts.recorded++;
 	}
 	return counts;
 }

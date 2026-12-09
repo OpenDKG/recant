@@ -105,41 +105,76 @@ test('SQLite recordMany batches inserts and collision rules', { skip: !sqliteAva
 			recordedAt: '2024-02-02T00:00:00.000Z',
 		});
 		const register = SqliteRegister.openSync(path);
-		assert.deepEqual(await register.recordMany([notice, other]), {
-			recorded: 2,
+		try {
+			assert.deepEqual(await register.recordMany([notice, other]), {
+				recorded: 2,
+				replaced: 0,
+				duplicates: 0,
+			});
+			assert.deepEqual(await register.recordMany([notice, other]), {
+				recorded: 0,
+				replaced: 0,
+				duplicates: 2,
+			});
+			// Same id, stronger claimed issuer kind: the batch keeps the strong one.
+			const community = createNotice({
+				subject: '10.5555/sqlite.batch',
+				kind: 'retraction',
+				date: '2024-01-10',
+				evidenceUrl: 'https://example.com/batch',
+				issuerKind: 'community',
+				issuerId: 'issuer:batch',
+				recordedAt: '2024-01-01T00:00:00.000Z',
+			});
+			const publisher = createNotice({
+				subject: '10.5555/sqlite.batch',
+				kind: 'retraction',
+				date: '2024-01-10',
+				evidenceUrl: 'https://example.com/batch',
+				issuerKind: 'publisher',
+				issuerId: 'issuer:batch',
+				recordedAt: '2024-01-02T00:00:00.000Z',
+			});
+			assert.deepEqual(await register.recordMany([community, publisher]), {
+				recorded: 1,
+				replaced: 1,
+				duplicates: 0,
+			});
+			assert.equal((await register.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+		} finally {
+			register.close();
+		}
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('SQLite recordMany chunks more than one statement and stays idempotent', { skip: !sqliteAvailable }, async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-sqlite-'));
+	try {
+		const register = SqliteRegister.openSync(join(dir, 'chunks.sqlite'));
+		const notices = Array.from({ length: 250 }, (_, index) =>
+			createNotice({
+				subject: `10.5555/sqlite.chunk.${index}`,
+				kind: 'retraction',
+				date: '2024-01-10',
+				evidenceUrl: `https://doi.org/10.5555/sqlite.chunk.notice.${index}`,
+				issuerKind: 'publisher',
+				issuerId: 'issuer:chunk',
+				recordedAt: '2024-02-01T00:00:00.000Z',
+			}),
+		);
+		assert.deepEqual(await register.recordMany(notices), {
+			recorded: 250,
 			replaced: 0,
 			duplicates: 0,
 		});
-		assert.deepEqual(await register.recordMany([notice, other]), {
+		assert.equal(await register.size(), 250);
+		assert.deepEqual(await register.recordMany(notices), {
 			recorded: 0,
 			replaced: 0,
-			duplicates: 2,
+			duplicates: 250,
 		});
-		// Same id, stronger claimed issuer kind: the batch keeps the strong one.
-		const community = createNotice({
-			subject: '10.5555/sqlite.batch',
-			kind: 'retraction',
-			date: '2024-01-10',
-			evidenceUrl: 'https://example.com/batch',
-			issuerKind: 'community',
-			issuerId: 'issuer:batch',
-			recordedAt: '2024-01-01T00:00:00.000Z',
-		});
-		const publisher = createNotice({
-			subject: '10.5555/sqlite.batch',
-			kind: 'retraction',
-			date: '2024-01-10',
-			evidenceUrl: 'https://example.com/batch',
-			issuerKind: 'publisher',
-			issuerId: 'issuer:batch',
-			recordedAt: '2024-01-02T00:00:00.000Z',
-		});
-		assert.deepEqual(await register.recordMany([community, publisher]), {
-			recorded: 1,
-			replaced: 1,
-			duplicates: 0,
-		});
-		assert.equal((await register.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
 		register.close();
 	} finally {
 		await rm(dir, { recursive: true, force: true });
