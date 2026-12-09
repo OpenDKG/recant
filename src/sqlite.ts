@@ -54,6 +54,8 @@ export class SqliteRegister implements Register {
 		try {
 			db.exec('PRAGMA journal_mode = WAL;');
 			db.exec('PRAGMA synchronous = NORMAL;');
+			db.exec('PRAGMA cache_size = -65536;');
+			db.exec('PRAGMA mmap_size = 268435456;');
 			db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
 			const row = db.prepare('SELECT value FROM meta WHERE key = ?').get('format') as
 				| { value?: string }
