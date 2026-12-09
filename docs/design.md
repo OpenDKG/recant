@@ -4,18 +4,36 @@
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `id` | yes | `urn:recant:notice:<sha256(subject, kind, date, evidenceUrl)[0:32]>`. The same notice always gets the same id. |
+| `id` | yes | `urn:recant:notice:<sha256(subject, kind, date, evidenceUrl, issuer.id)[0:32]>`. One observation of a notice. |
 | `subject` | yes | Canonical IRI of the source (see below). |
 | `kind` | yes | `retraction`, `correction`, `expression-of-concern`, `withdrawal`, `reinstatement`, `fact-check` |
 | `date` | yes | `YYYY-MM-DD` the notice took effect. |
 | `evidenceUrl` | yes | Link to the official notice. A notice without evidence is rejected. |
+| `noticeDoi` | no | DOI of the notice itself (Retraction Watch `RetractionDOI`). Defaults to a DOI `evidenceUrl`. |
 | `issuer.kind` | yes | `publisher`, `journal`, `author`, `fact-checker`, `registry-import`, `community` |
-| `issuer.name` | no | e.g. "Example Press". |
-| `reason` | no | Plain text, at most 500 characters. |
+| `issuer.id` | yes | Stable identity: `importer:<source>` or `local:<uuid>`. Part of the id. |
+| `issuer.name` | no | Display text, never sent to an agent. |
+| `subjectIssn` | no | Journal ISSN, used for `issn:` trust scope. |
+| `reason` | no | Plain text, at most 500 characters. Local-only: never sent over MCP. |
 | `rating` | fact-check only | `false`, `misleading`, `mixed`, `true` |
 | `replacement` | no | Canonical IRI of the corrected or replacing version. |
+| `reinstates` | no | Notice ids this reinstatement explicitly clears (max 100). |
 | `importSource` | no | e.g. `retraction-watch`. |
-| `recordedBy`, `recordedAt` | `recordedAt` yes | Who recorded it in Recant, and when. Not part of the id. |
+| `recordedBy`, `recordedAt` | `recordedAt` yes | Who recorded it in Recant, and when. Not part of the id or the replay order. |
+
+## Observations and events
+
+The id identifies an **observation**: which issuer said what, where they read it. Two issuers recording the same retraction are two observations, not a collision, so an authoritative record cannot be suppressed by whoever writes first. On an id collision the register keeps the strongest observation (by claimed issuer kind) in either write order.
+
+Observations are grouped into an **event** by:
+
+```
+event key = (canonical subject, kind, noticeDoi ?? date)
+```
+
+`evidenceUrl` is an attribute of the observation, never part of the event. Retraction Watch reporting a notice with a PubMed evidence URL and Crossref reporting it with a DOI evidence URL collapse into one event when they share the notice DOI. Corroboration counts **independent source families**, not rows: Retraction Watch and Crossref are one family because Crossref carries the Retraction Watch data.
+
+The local store is format 1 (`{"recantStoreVersion":1}` as the first line). v0.1.0 stores are not migrated: ids changed, and there is no safe way to invent an issuer. They are rejected with a delete-and-re-import message.
 
 ## Canonical identifiers
 
@@ -24,29 +42,57 @@
 | `10.5555/ABC`, `doi:10.5555/abc`, `https://dx.doi.org/10.5555/ABC` | `https://doi.org/10.5555/abc` (DOIs are case-insensitive) |
 | `arXiv:2101.01234v3`, `https://arxiv.org/pdf/2101.01234v2` | `https://arxiv.org/abs/2101.01234` (version dropped) |
 | `PMID: 00123456`, PubMed URL | `https://pubmed.ncbi.nlm.nih.gov/123456/` |
+| A known publisher landing page with a DOI in its path | the DOI IRI, with `%2F` decoded and `/full`, `/pdf`, ... stripped |
 | Any other http(s) URL | https, lower-case host without `www.`, no fragment, no tracking parameters, sorted query, no trailing slash |
 
-Characters that could break out of an IRI in SPARQL (space, `<`, `>`, `"`, `{`, `}`, `|`, `\`, `^`, backtick) are percent-encoded. Any IRI that still contains one is refused, never escaped. That's what makes the lookup query safe from SPARQL injection.
+Characters that could break out of an IRI in SPARQL (space, `<`, `>`, `"`, `{`, `}`, `|`, `\`, `^`, backtick) are percent-encoded. Any IRI that still contains one is refused, never escaped. That is what makes the lookup query safe from SPARQL injection.
 
 Dropping arXiv versions is a judgement call: a withdrawal of one version usually matters to anyone citing any version. Per-version notices are an open question.
 
 ## Verdict rules
 
-Notices for a subject are replayed oldest first (by `date`, then `recordedAt`):
+Notices for a subject are replayed in `(date, id)` order. `recordedAt` is local and never decides a verdict, so two peers with the same notices reach the same answer.
 
-- `retraction` and `withdrawal` set *retracted*. `reinstatement` clears *retracted* and *concern*.
-- `expression-of-concern` sets *concern*. `correction` sets *corrected*.
-- `fact-check` rated `false` or `misleading` sets *disputed*. A later `mixed` or `true` rating clears it.
+Authority is resolved from the local trust registry at decision time, not from the claimed `issuer.kind`:
+
+- an entry has a tier and scopes (`global`, `doi:<prefix>`, `issn:<issn>`);
+- an unregistered issuer, or one outside its registered scope, is treated as an effective tier-3 observation: caution, with `outOfScope: true`;
+- tier-1 inside scope is the only authority that produces `do-not-cite`;
+- tier-2 is verified but caution; tier-3 is community; tier-0 is advisory.
+
+Replay:
+
+- `retraction` and `withdrawal` become active retractions.
+- `reinstatement` clears only the latest preceding retraction and expression of concern from the **same issuer**. It may instead name notice ids in `reinstates`, which clears exactly those notices across issuers.
+- `expression-of-concern` and `correction` become active cautions.
+- `fact-check` rated `false` or `misleading` is a negative finding; a later `mixed` or `true` rating clears it.
 
 Then:
 
-1. *retracted* with issuer weight ≥ 0.8 → `do-not-cite`.
-2. *retracted* from a lower-weight issuer → `caution`.
-3. Any of *concern*, *disputed*, *corrected* → `caution`, with `citeInstead` set if a notice gave a `replacement`.
+1. Active retractions: take the highest effective tier, then the latest date and id. Tier-1 in scope → `do-not-cite`; otherwise `caution`.
+2. If an active reinstatement of the same effective tier, from a different issuer, could not clear that retraction, the result is `caution` with `disputed: true` and every evidence link.
+3. Any active concern, negative fact-check or correction → `caution`, with `citeInstead` if a notice gave a replacement.
 4. Notices exist but none is active → `no-active-notice`.
 5. No notices → `not-in-register`.
 
-Issuer weights: publisher, journal and author 1.0; registry-import 0.9; fact-checker 0.8; community 0.3.
+`no-active-notice` and `not-in-register` are deliberately not called "safe" or "verified".
+
+## Trust model
+
+The trust registry is a local file (`RECANT_TRUST`, default `.recant/trust.json`):
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "issuerId": "importer:retraction-watch", "tier": "tier-1", "scopes": ["global"], "name": "Retraction Watch" }
+  ]
+}
+```
+
+`recant trust add <issuerId> --tier <tier> [--scope ...] [--name ...]` writes it; `recant trust list` reads it. An omitted scope defaults to `global`.
+
+There is still no key registry in v0.1.1: a remote writer can claim any issuer id. The registry is the boundary of what **this installation** trusts, not proof of who wrote a notice. Signed issuer attestations and a curator allowlist remain roadmap work. Manual `recant add` warns on stderr when its issuer is unregistered and the verdict stays caution.
 
 ## RDF mapping
 
@@ -60,8 +106,12 @@ Each notice is one Knowledge Asset. The subject of every triple is the notice id
 | `schema:datePublished` | literal `YYYY-MM-DD` |
 | `prov:wasDerivedFrom` | evidence IRI |
 | `recant:issuerKind` | literal |
-| `schema:publisher` | issuer name literal |
-| `schema:description` | reason literal |
+| `recant:issuerId` | literal |
+| `recant:noticeDoi` | literal DOI |
+| `recant:subjectIssn` | literal ISSN |
+| `recant:reinstates` | JSON array literal of notice ids |
+| `schema:publisher` | issuer name literal (display only; MCP uses the registry) |
+| `schema:description` | reason literal (local only; never MCP) |
 | `recant:rating` | literal |
 | `recant:replacement` | replacement IRI |
 | `recant:importSource` | literal |
@@ -70,12 +120,10 @@ Each notice is one Knowledge Asset. The subject of every triple is the notice id
 
 `recant:` = `https://opendkg.org/ns/recant#` (provisional; not yet published as a vocabulary).
 
+`recant:reinstates` is stored as one JSON-array literal so a notice with several links still produces one SPARQL row.
+
 ## Reading from untrusted nodes
 
-Query rows come from other people's nodes. Each row is run back through `createNotice`, so the same validation applies, and its id is recomputed from its content. A row whose stored id does not match is dropped. A node can therefore not alter the kind, date, subject or evidence of an existing notice without the change showing up as a different notice.
+Query rows come from other people's nodes. Each row is run back through `createNotice`, so the same validation applies, and its id is recomputed from its content, including `issuer.id`. A row whose stored id does not match is dropped, as is a row with no `issuerId`. A node can therefore not alter the kind, date, subject, evidence or issuer of an existing notice without the change showing up as a different observation.
 
-## Trust model and open questions
-
-- **Who can write?** In v0.1, anyone with write access to the Context Graph. Options: a curated Context Graph with an allowlist of writers; DID-signed issuer attestations so a "publisher" notice can be checked against the publisher's own key; a separate community graph with lower weight.
-- **Disputes.** Two contradictory notices on the same date are both kept. The verdict engine is conservative: retraction beats correction on the same date.
-- **Incentives.** A DKG paranet with TRAC rewards for curators who add well-evidenced notices could address the cold-start problem. It would need a review step so that volume isn't rewarded over accuracy.
+v0.1.0 Knowledge Assets have no `recant:issuerId` and are rejected by the recompute. There is no migration; delete the Context Graph data and re-import.
