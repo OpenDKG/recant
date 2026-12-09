@@ -15,4 +15,5 @@ export { importRetractionWatch, importRetractionWatchStream } from './importers/
 export { importPubmed, parsePubmedXml } from './importers/pubmed.js';
 export { importEuropePmc, parseEuropePmcResults } from './importers/europepmc.js';
 export { importCrossref, kindForUpdateType } from './importers/crossref.js';
+export { importOpenAlex, parseOpenAlexWorks } from './importers/openalex.js';
 export { parseCsv, parseCsvStream } from './importers/csv.js';
