@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { trustPathFromEnv } from './config.js';
 import { isValidIssuerId } from './notice.js';
 import { LocalRegister } from './register.js';
+import { SqliteRegister } from './sqlite.js';
 import { TrustStore } from './trust.js';
 
 /**
@@ -71,8 +72,12 @@ export async function runDoctor(env: NodeJS.ProcessEnv = process.env): Promise<D
 	const checks: DoctorCheck[] = [];
 	const report: DoctorReport = { ok: true, backend, checks };
 
-	if (backend !== 'local' && backend !== 'dkg') {
-		checks.push({ name: 'backend', ok: false, detail: `RECANT_BACKEND must be local or dkg (got "${backend}")` });
+	if (backend !== 'local' && backend !== 'sqlite' && backend !== 'dkg') {
+		checks.push({
+			name: 'backend',
+			ok: false,
+			detail: `RECANT_BACKEND must be local, sqlite or dkg (got "${backend}")`,
+		});
 		report.ok = false;
 		return report;
 	}
@@ -94,21 +99,39 @@ export async function runDoctor(env: NodeJS.ProcessEnv = process.env): Promise<D
 		return report;
 	}
 
-	const register = new LocalRegister(env.RECANT_STORE ?? '.recant/notices.jsonl');
-	try {
-		const notices = await register.size();
-		checks.push({ name: 'store', ok: true, detail: `${notices} notice(s), format accepted` });
-		report.counts = { ...(report.counts ?? {}), notices };
-	} catch (error) {
-		checks.push({ name: 'store', ok: false, detail: (error as Error).message });
-	}
+	if (backend === 'local') {
+		const register = new LocalRegister(env.RECANT_STORE ?? '.recant/notices.jsonl');
+		try {
+			const notices = await register.size();
+			checks.push({ name: 'store', ok: true, detail: `${notices} notice(s), format accepted` });
+			report.counts = { ...(report.counts ?? {}), notices };
+		} catch (error) {
+			checks.push({ name: 'store', ok: false, detail: (error as Error).message });
+		}
 
-	try {
-		const aliases = await register.aliasCount();
-		checks.push({ name: 'aliases', ok: true, detail: `${aliases} alias link(s), format accepted` });
-		report.counts = { ...(report.counts ?? {}), aliases };
-	} catch (error) {
-		checks.push({ name: 'aliases', ok: false, detail: (error as Error).message });
+		try {
+			const aliases = await register.aliasCount();
+			checks.push({ name: 'aliases', ok: true, detail: `${aliases} alias link(s), format accepted` });
+			report.counts = { ...(report.counts ?? {}), aliases };
+		} catch (error) {
+			checks.push({ name: 'aliases', ok: false, detail: (error as Error).message });
+		}
+	} else {
+		const dbPath = env.RECANT_DB ?? '.recant/notices.sqlite';
+		try {
+			const register = SqliteRegister.openSync(dbPath);
+			try {
+				const notices = await register.size();
+				const aliases = await register.aliasCount();
+				checks.push({ name: 'store', ok: true, detail: `${notices} notice(s), SQLite format accepted` });
+				checks.push({ name: 'aliases', ok: true, detail: `${aliases} alias link(s), format accepted` });
+				report.counts = { ...(report.counts ?? {}), notices, aliases };
+			} finally {
+				register.close();
+			}
+		} catch (error) {
+			checks.push({ name: 'store', ok: false, detail: (error as Error).message });
+		}
 	}
 
 	const trustPath = trustPathFromEnv(env);

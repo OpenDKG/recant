@@ -6,7 +6,13 @@ import { test } from 'node:test';
 import { formatDoctor, runDoctor } from '../src/doctor.js';
 import { createNotice } from '../src/notice.js';
 import { LocalRegister } from '../src/register.js';
+import { SqliteRegister } from '../src/sqlite.js';
 import { TrustStore } from '../src/trust.js';
+
+const sqliteAvailable = await import('node:sqlite').then(
+	() => true,
+	() => false,
+);
 
 const notice = createNotice({
 	subject: '10.5555/doctor.1',
@@ -85,6 +91,28 @@ test('a malformed trust file fails doctor', async () => {
 	}
 });
 
+test('the SQLite backend passes doctor and reports counts', { skip: !sqliteAvailable }, async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-doctor-'));
+	try {
+		const db = join(dir, 'notices.sqlite');
+		const register = SqliteRegister.openSync(db);
+		await register.record(notice);
+		register.close();
+		const report = await runDoctor({
+			RECANT_BACKEND: 'sqlite',
+			RECANT_DB: db,
+			RECANT_TRUST: join(dir, 'missing-trust.json'),
+			RECANT_ISSUER_ID: 'local:doctor',
+		});
+		assert.equal(report.ok, true);
+		assert.equal(report.counts?.notices, 1);
+		assert.equal(report.counts?.aliases, 0);
+		assert.match(formatDoctor(report), /SQLite format accepted/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('a missing identity is not a failure; an invalid backend and missing DKG config are', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-doctor-'));
 	try {
@@ -98,7 +126,7 @@ test('a missing identity is not a failure; an invalid backend and missing DKG co
 
 		const bad = await runDoctor({ RECANT_BACKEND: 'nope' });
 		assert.equal(bad.ok, false);
-		assert.match(bad.checks.find((c) => c.name === 'backend')!.detail, /must be local or dkg/);
+		assert.match(bad.checks.find((c) => c.name === 'backend')!.detail, /must be local, sqlite or dkg/);
 
 		const dkg = await runDoctor({ RECANT_BACKEND: 'dkg' });
 		assert.equal(dkg.ok, false);

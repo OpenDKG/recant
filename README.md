@@ -155,8 +155,9 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RECANT_BACKEND` | `local` | `local` or `dkg` |
-| `RECANT_STORE` | `.recant/notices.jsonl` | Local register file |
+| `RECANT_BACKEND` | `local` | `local`, `sqlite` or `dkg` |
+| `RECANT_STORE` | `.recant/notices.jsonl` | Local JSONL register file |
+| `RECANT_DB` | `.recant/notices.sqlite` | SQLite register file when `RECANT_BACKEND=sqlite` |
 | `DKG_URL` | `http://127.0.0.1:9200` | DKG V10 node |
 | `DKG_TOKEN` | — | Agent-scoped bearer token (never the node-admin token) |
 | `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |

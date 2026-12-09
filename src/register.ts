@@ -42,7 +42,7 @@ function aliasKey(alias: Alias): string {
 	return `${alias.kind}\n${alias.from}\n${alias.to}`;
 }
 
-function normaliseAlias(alias: Alias): Alias | undefined {
+export function normaliseAlias(alias: Alias): Alias | undefined {
 	if (!alias || typeof alias.from !== 'string' || typeof alias.to !== 'string') return undefined;
 	if (!isSafeIri(alias.from) || !isSafeIri(alias.to)) return undefined;
 	if (!ALIAS_KINDS.includes(alias.kind) || alias.from === alias.to) return undefined;
