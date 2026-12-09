@@ -34,7 +34,9 @@ export type IssuerKind = (typeof ISSUER_KINDS)[number];
 export const FACT_CHECK_RATINGS = ['false', 'misleading', 'mixed', 'true'] as const;
 export type FactCheckRating = (typeof FACT_CHECK_RATINGS)[number];
 
-export type IdentifierScheme = 'doi' | 'arxiv' | 'pmid' | 'url';export interface SourceIdentifier {
+export type IdentifierScheme = 'doi' | 'arxiv' | 'pmid' | 'url';
+
+export interface SourceIdentifier {
 	scheme: IdentifierScheme;
 	/** Normalised value, e.g. a lower-case DOI or a bare arXiv id. */
 	value: string;
@@ -125,6 +127,19 @@ export interface Corroboration {
 	issuers: string[];
 }
 
+/** What the register actually covers for this verdict, so "no notices" is not read as "checked clean". */
+export interface Coverage {
+	/** Backend plus the import sources that contributed to this subject. */
+	sources: string[];
+	/** ISO timestamp of the last local write, when the backend can report it. */
+	lastSyncedAt?: string;
+	entityType: 'paper' | 'other';
+	/** The identifier is a scholarly kind the register covers (DOI/PMID/arXiv). */
+	venueInCoverage: boolean;
+	/** A claimed authority for this notice was outside its registered scope. */
+	outOfScope: boolean;
+}
+
 /** Why a considered notice did, or did not, change the verdict. */
 export const TRACE_EFFECTS = ['active', 'cleared', 'superseded', 'recorded'] as const;
 export type TraceEffect = (typeof TRACE_EFFECTS)[number];
@@ -180,4 +195,6 @@ export interface SourceVerdict {
 	outOfScope?: boolean;
 	/** Step-by-step reasoning behind the verdict. */
 	trace: VerdictTrace;
+	/** What the register covers for this verdict. */
+	coverage: Coverage;
 }

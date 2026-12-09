@@ -29,6 +29,13 @@ export interface Register {
 	aliases?(subjects: readonly string[]): Promise<Alias[]>;
 	/** Persist alias links; returns how many were new. */
 	recordAliases?(aliases: readonly Alias[]): Promise<number>;
+	/** Backend name and last local write time, used for coverage metadata. */
+	info?(): Promise<RegisterInfo>;
+}
+
+export interface RegisterInfo {
+	backend: string;
+	lastModified?: string;
 }
 
 function aliasKey(alias: Alias): string {
@@ -178,6 +185,16 @@ export class LocalRegister implements Register {
 		return (await this.load()).size;
 	}
 
+	async info(): Promise<RegisterInfo> {
+		try {
+			const s = await stat(this.path);
+			return { backend: 'local', lastModified: s.mtime.toISOString() };
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { backend: 'local' };
+			throw error;
+		}
+	}
+
 	private async loadAliases(): Promise<Map<string, Alias>> {
 		const snapshot = await this.fileSnapshot(this.aliasPath);
 		const unchanged =
@@ -304,5 +321,9 @@ export class DkgRegister implements Register {
 			for (const n of bindingsToNotices(result).notices) out.set(n.id, n);
 		}
 		return [...out.values()];
+	}
+
+	async info(): Promise<RegisterInfo> {
+		return { backend: 'dkg' };
 	}
 }

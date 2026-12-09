@@ -88,6 +88,13 @@ export interface AgentVerdict {
 	matchedViaAlias?: { iri: string; kind: 'same-work' | 'preprint-of' | 'version-of' };
 	notices: AgentNotice[];
 	corroboration: Corroboration;
+	coverage: {
+		sources: string[];
+		lastSyncedAt?: string;
+		entityType: 'paper' | 'other';
+		venueInCoverage: boolean;
+		outOfScope: boolean;
+	};
 }
 
 export interface AgentCheckResult {
@@ -194,6 +201,13 @@ export function sanitizeCheckResult(result: CheckResult, trust: TrustRegistry): 
 				...(v.matchedViaAlias ? { matchedViaAlias: v.matchedViaAlias } : {}),
 				notices,
 				corroboration: v.corroboration,
+				coverage: {
+					sources: v.coverage.sources.filter((s) => /^[a-z0-9-]{1,40}$/.test(s)),
+					...(v.coverage.lastSyncedAt ? { lastSyncedAt: v.coverage.lastSyncedAt } : {}),
+					entityType: v.coverage.entityType,
+					venueInCoverage: v.coverage.venueInCoverage,
+					outOfScope: v.coverage.outOfScope,
+				},
 			};
 		}),
 	};

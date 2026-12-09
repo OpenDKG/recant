@@ -2,6 +2,7 @@ import { authorityOf, emptyTrustRegistry, TIER_WEIGHT, type TrustRegistry } from
 import type {
 	Alias,
 	Corroboration,
+	Coverage,
 	IssuerKind,
 	Notice,
 	SourceVerdict,
@@ -70,7 +71,16 @@ export interface VerdictOptions {
 	trust?: TrustRegistry;
 	/** Typed identifier links keyed by each endpoint IRI. */
 	aliases?: ReadonlyMap<string, Alias[]>;
+	/** Coverage metadata, shared or computed per subject. */
+	coverage?: Coverage | ((subject: string) => Coverage);
 }
+
+const DEFAULT_COVERAGE: Coverage = {
+	sources: [],
+	entityType: 'paper',
+	venueInCoverage: false,
+	outOfScope: false,
+};
 
 export function computeVerdict(
 	subject: string,
@@ -78,6 +88,10 @@ export function computeVerdict(
 	options: VerdictOptions = {},
 ): SourceVerdict {
 	const trust = options.trust ?? emptyTrustRegistry();
+	const resolvedCoverage =
+		typeof options.coverage === 'function'
+			? options.coverage(subject)
+			: (options.coverage ?? DEFAULT_COVERAGE);
 	const aliasIris = new Set<string>();
 	for (const alias of options.aliases?.get(subject) ?? []) {
 		if (alias.kind !== 'same-work') continue;
@@ -95,6 +109,7 @@ export function computeVerdict(
 			notices: [],
 			corroboration: { observations: 0, independent: 0, issuers: [] },
 			trace: { considered: [] },
+			coverage: resolvedCoverage,
 		};
 	}
 
@@ -185,6 +200,7 @@ export function computeVerdict(
 	const latestReplacement = [...relevant].reverse().find((n) => n.replacement)?.replacement;
 	const authority = (n: Notice) => authorityOf(n, trust);
 	const outOfScope = relevant.some((n) => authority(n).outOfScope);
+	const coverage: Coverage = { ...resolvedCoverage, outOfScope: outOfScope || resolvedCoverage.outOfScope };
 	const viaAlias = relevant.find((n) => aliasIris.has(n.subject));
 	const by = (n: Notice) => {
 		const auth = authority(n);
@@ -256,6 +272,7 @@ export function computeVerdict(
 		...(viaAlias ? { matchedViaAlias: { iri: viaAlias.subject, kind: 'same-work' as const } } : {}),
 		...(outOfScope ? { outOfScope: true } : {}),
 		trace,
+		coverage,
 	};
 
 	if (retracted && contradictions.length > 0) {

@@ -97,6 +97,7 @@ test('explain JSON is stable and carries the whole trace', () => {
 	const parsed = JSON.parse(once);
 	assert.deepEqual(Object.keys(parsed).sort(), [
 		'corroboration',
+		'coverage',
 		'notices',
 		'subject',
 		'summary',

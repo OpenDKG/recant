@@ -47,6 +47,13 @@ export function formatExplain(verdict: ExplainedVerdict): string {
 		`CORROBORATION ${corroboration.observations} observation(s), ` +
 			`${corroboration.independent} independent source(s)`,
 	);
+	const coverage = verdict.coverage;
+	lines.push(
+		`COVERAGE sources=${coverage.sources.join(',') || 'none'} entity=${coverage.entityType} ` +
+			`venue=${coverage.venueInCoverage ? 'covered' : 'not covered'}` +
+			`${coverage.outOfScope ? ' outOfScope' : ''}` +
+			`${coverage.lastSyncedAt ? ` lastSyncedAt=${coverage.lastSyncedAt}` : ''}`,
+	);
 
 	if (verdict.trace.considered.length === 0) {
 		lines.push('TRACE no notices considered');

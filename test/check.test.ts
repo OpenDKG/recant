@@ -13,6 +13,7 @@ const result: CheckResult = {
 			notices: [],
 			corroboration: { observations: 0, independent: 0, issuers: [] },
 			trace: { considered: [] },
+			coverage: { sources: ['local'], entityType: 'paper', venueInCoverage: true, outOfScope: false },
 			input: { scheme: 'doi', value: '10.5555/hist', iri: 'https://doi.org/10.5555/hist' },
 		},
 		{
@@ -22,6 +23,7 @@ const result: CheckResult = {
 			notices: [],
 			corroboration: { observations: 0, independent: 0, issuers: [] },
 			trace: { considered: [] },
+			coverage: { sources: ['local'], entityType: 'paper', venueInCoverage: true, outOfScope: false },
 			input: { scheme: 'doi', value: '10.5555/none', iri: 'https://doi.org/10.5555/none' },
 		},
 	],
@@ -33,4 +35,24 @@ test('verdict labels never say OK or imply verification', () => {
 	assert.match(text, /NO NOTICES — not verified/);
 	assert.doesNotMatch(text, /\bOK\b/);
 	assert.doesNotMatch(text, /\[no notices\]/);
+});
+
+test('coverage lines appear only when they change the meaning', () => {
+	const uncovered: CheckResult = {
+		checked: 1,
+		unrecognised: [],
+		results: [
+			{
+				subject: 'https://example.com/blog',
+				verdict: 'not-in-register',
+				summary: 'No notices recorded for this source. That is not the same as verified.',
+				notices: [],
+				corroboration: { observations: 0, independent: 0, issuers: [] },
+				trace: { considered: [] },
+				coverage: { sources: ['local'], entityType: 'other', venueInCoverage: false, outOfScope: false },
+				input: { scheme: 'url', value: 'https://example.com/blog', iri: 'https://example.com/blog' },
+			},
+		],
+	};
+	assert.match(formatCheck(uncovered), /coverage: source type not covered \(papers only\)/);
 });
