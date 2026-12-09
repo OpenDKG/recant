@@ -9,5 +9,5 @@ export * from './register.js';
 export * from './check.js';
 export * from './config.js';
 export { handleMessage, serveStdio, PROTOCOL_VERSION } from './mcp.js';
-export { importRetractionWatch } from './importers/retraction-watch.js';
-export { parseCsv } from './importers/csv.js';
+export { importRetractionWatch, importRetractionWatchStream } from './importers/retraction-watch.js';
+export { parseCsv, parseCsvStream } from './importers/csv.js';

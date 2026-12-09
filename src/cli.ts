@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { checkSources, formatCheck } from './check.js';
 import { registerFromEnv, trustFromEnv, trustPathFromEnv } from './config.js';
 import { resolveIssuerId } from './identity.js';
-import { importRetractionWatch } from './importers/retraction-watch.js';
+import { importRetractionWatchStream } from './importers/retraction-watch.js';
 import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
 import { authorityOf, TrustStore } from './trust.js';
+import type { Alias } from './types.js';
 
 const HELP = `recant: check sources against a shared register of retractions and corrections
 
@@ -179,10 +180,6 @@ async function main(argv: string[]): Promise<number> {
 			return 2;
 		}
 		const limit = values.limit ? Number.parseInt(values.limit, 10) : undefined;
-		const report = importRetractionWatch(await readFile(file, 'utf8'), {
-			...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
-			...(values.by ? { recordedBy: values.by } : {}),
-		});
 		const importerId = 'importer:retraction-watch';
 		if (!(await trustFromEnv()).entries.has(importerId)) {
 			console.error(
@@ -190,35 +187,59 @@ async function main(argv: string[]): Promise<number> {
 					`Run: recant trust add ${importerId} --tier tier-1 --scope global`,
 			);
 		}
+		const register = values['dry-run'] ? undefined : registerFromEnv();
+		let parsed = 0;
 		let recorded = 0;
 		let replaced = 0;
 		let duplicates = 0;
+		let aliases = 0;
 		let aliasesStored = 0;
-		if (!values['dry-run']) {
-			const register = registerFromEnv();
-			for (const notice of report.notices) {
-				const r = await register.record(notice);
-				if (r.status === 'duplicate') duplicates++;
-				else {
-					recorded++;
-					if (r.status === 'replaced') replaced++;
+		let skipped = 0;
+		const firstSkipped: { record: number; reason: string }[] = [];
+		const pendingAliases: Alias[] = [];
+		const flushAliases = async () => {
+			if (!register?.recordAliases || pendingAliases.length === 0) return;
+			aliasesStored += await register.recordAliases(pendingAliases.splice(0));
+		};
+		for await (const event of importRetractionWatchStream(createReadStream(file), {
+			...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+			...(values.by ? { recordedBy: values.by } : {}),
+		})) {
+			if (event.notice) {
+				parsed++;
+				if (register) {
+					const result = await register.record(event.notice);
+					if (result.status === 'duplicate') duplicates++;
+					else {
+						recorded++;
+						if (result.status === 'replaced') replaced++;
+					}
 				}
 			}
-			if (register.recordAliases && report.aliases.length > 0) {
-				aliasesStored = await register.recordAliases(report.aliases);
+			if (event.alias) {
+				aliases++;
+				if (register) {
+					pendingAliases.push(event.alias);
+					if (pendingAliases.length >= 500) await flushAliases();
+				}
+			}
+			if (event.skipped) {
+				skipped++;
+				if (firstSkipped.length < 10) firstSkipped.push(event.skipped);
 			}
 		}
+		await flushAliases();
 		console.log(
 			JSON.stringify(
 				{
-					parsed: report.notices.length,
+					parsed,
 					recorded,
 					replaced,
 					duplicates,
-					aliases: report.aliases.length,
+					aliases,
 					aliasesStored,
-					skipped: report.skipped.length,
-					firstSkipped: report.skipped.slice(0, 10),
+					skipped,
+					firstSkipped,
 					dryRun: values['dry-run'],
 				},
 				null,
