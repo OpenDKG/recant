@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft, v0.1.1 + v0.2 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 105 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft, v0.2.0 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 107 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.1.0:** notice ids changed. Delete `.recant/` and re-import your sources; old DKG Knowledge Assets without an issuer id are rejected.
 
