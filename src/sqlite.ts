@@ -31,6 +31,8 @@ function loadSqlite(): typeof import('node:sqlite') {
 	}
 }
 
+export const loadSqliteModule = loadSqlite;
+
 function stronger(a: Notice, b: Notice): boolean {
 	return (ISSUER_WEIGHT[a.issuer.kind] ?? 0) > (ISSUER_WEIGHT[b.issuer.kind] ?? 0);
 }
