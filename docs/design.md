@@ -138,7 +138,9 @@ Every `SourceVerdict` carries `coverage`: the backend plus import sources that c
 
 ### Backends
 
-`RECANT_BACKEND=local` is the JSONL default. `RECANT_BACKEND=sqlite` uses `RECANT_DB` (default `.recant/notices.sqlite`) through a lazily loaded `node:sqlite` `DatabaseSync`: full notices are stored as JSON in `body` with indexed subject/issuer columns, aliases have their own table, and WAL is enabled. The schema version lives in `meta`; an unknown version is rejected with the delete-and-re-import rule. `node:sqlite` is not required unless the SQLite backend is selected, so Node 22 JSONL installs keep working.
+SQLite is the default when `node:sqlite` is available; `RECANT_BACKEND=local` selects JSONL and is the automatic fallback on Node builds without the module. An unset backend with an existing `.recant/notices.jsonl` and no SQLite file is refused with a copy instruction: `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`. The copy validates the JSONL format and carries its alias file into the selected backend; it is not the forbidden v0.1.0 migrate command.
+
+`RECANT_BACKEND=sqlite` uses `RECANT_DB` (default `.recant/notices.sqlite`) through a lazily loaded `node:sqlite` `DatabaseSync`: full notices are stored as JSON in `body` with indexed subject/issuer columns, aliases have their own table, and WAL is enabled. The schema version lives in `meta`; an unknown version is rejected with the delete-and-re-import rule. `recordMany` writes a batch in one transaction; `recordAll` uses it when present and otherwise falls back to per-record writes.
 
 ### Incremental sync
 
