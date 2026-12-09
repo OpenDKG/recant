@@ -21,9 +21,17 @@ export interface RecordResult {
 	detail?: string;
 }
 
+export interface RecordBatchResult {
+	recorded: number;
+	replaced: number;
+	duplicates: number;
+}
+
 /** Where notices live. Both backends are append-only: there is no update or delete. */
 export interface Register {
 	record(notice: Notice): Promise<RecordResult>;
+	/** Write several notices in one backend transaction when the backend has one. */
+	recordMany?(notices: readonly Notice[]): Promise<RecordBatchResult>;
 	lookup(subjects: readonly string[]): Promise<Notice[]>;
 	/** Typed identifier links. Backends without alias storage may omit this. */
 	aliases?(subjects: readonly string[]): Promise<Alias[]>;
@@ -31,6 +39,24 @@ export interface Register {
 	recordAliases?(aliases: readonly Alias[]): Promise<number>;
 	/** Backend name and last local write time, used for coverage metadata. */
 	info?(): Promise<RegisterInfo>;
+}
+
+/** Use the backend batch path when it exists; otherwise fall back to one record at a time. */
+export async function recordAll(
+	register: Register,
+	notices: readonly Notice[],
+): Promise<RecordBatchResult> {
+	if (register.recordMany) return register.recordMany(notices);
+	const counts: RecordBatchResult = { recorded: 0, replaced: 0, duplicates: 0 };
+	for (const notice of notices) {
+		const result = await register.record(notice);
+		if (result.status === 'duplicate') counts.duplicates++;
+		else {
+			counts.recorded++;
+			if (result.status === 'replaced') counts.replaced++;
+		}
+	}
+	return counts;
 }
 
 export interface RegisterInfo {
@@ -183,6 +209,16 @@ export class LocalRegister implements Register {
 
 	async size(): Promise<number> {
 		return (await this.load()).size;
+	}
+
+	/** Every notice in the store, for a backend-to-backend copy. */
+	async all(): Promise<Notice[]> {
+		return [...(await this.load()).values()];
+	}
+
+	/** Every alias link in the store, for a backend-to-backend copy. */
+	async allAliases(): Promise<Alias[]> {
+		return [...(await this.loadAliases()).values()];
 	}
 
 	async info(): Promise<RegisterInfo> {
