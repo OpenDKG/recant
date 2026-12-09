@@ -250,6 +250,10 @@ export class LocalRegister implements Register {
 		);
 	}
 
+	async aliasCount(): Promise<number> {
+		return (await this.loadAliases()).size;
+	}
+
 	async recordAliases(aliases: readonly Alias[]): Promise<number> {
 		const map = await this.loadAliases();
 		const fresh: Alias[] = [];

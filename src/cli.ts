@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { checkSources, formatCheck } from './check.js';
 import { registerFromEnv, trustFromEnv, trustPathFromEnv } from './config.js';
+import { formatDoctor, runDoctor } from './doctor.js';
 import { formatExplain } from './explain.js';
 import { resolveIssuerId } from './identity.js';
 import { importRetractionWatchStream } from './importers/retraction-watch.js';
@@ -22,6 +23,7 @@ Usage:
              [--rating <rating>] [--replacement <id>] [--by <recorder>]
   recant trust add <issuerId> --tier <tier> [--scope <scope>...] [--name <name>]
   recant trust list [--json]
+  recant doctor [--json]                            (check local formats and counts)
   recant import retraction-watch <file.csv> [--limit N] [--dry-run]
   recant mcp                                        (MCP server on stdio)
 
@@ -50,6 +52,16 @@ async function main(argv: string[]): Promise<number> {
 	if (command === 'mcp') {
 		serveStdio(registerFromEnv(), { trust: await trustFromEnv() });
 		return -1; // keep running
+	}
+
+	if (command === 'doctor') {
+		const { values } = parseArgs({
+			args: rest,
+			options: { json: { type: 'boolean', default: false } },
+		});
+		const report = await runDoctor();
+		console.log(values.json ? JSON.stringify(report, null, 2) : formatDoctor(report));
+		return report.ok ? 0 : 1;
 	}
 
 	if (command === 'trust') {
