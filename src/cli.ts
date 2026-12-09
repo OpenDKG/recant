@@ -14,6 +14,7 @@ import { crossrefWorksToReport, importCrossref, parseCrossrefWorks } from './imp
 import { importOpenAlex, openAlexToReport, parseOpenAlexWorks } from './importers/openalex.js';
 import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
+import { LocalRegister, recordAll } from './register.js';
 import { createSnapshot, formatSnapshot } from './snapshot.js';
 import { runSync, syncStoreFromEnv } from './sync.js';
 import { authorityOf, TrustStore } from './trust.js';
@@ -37,6 +38,7 @@ Usage:
   recant sync retraction-watch --file <file.csv> [--force] [--dry-run]
   recant sync status [--json]                        (cursors, recent runs, quarantine)
   recant import retraction-watch <file.csv> [--limit N] [--dry-run]
+  recant import local <notices.jsonl> [--dry-run]    (copy a JSONL store into the backend)
   recant import pubmed|europepmc|crossref|openalex [--fixture <file>] [--query <q>]
              [--limit N] [--dry-run]
   recant mcp                                        (MCP server on stdio)
@@ -390,6 +392,7 @@ async function main(argv: string[]): Promise<number> {
 		const [source, file] = positionals;
 		const importUsage =
 			'Usage: recant import retraction-watch <file.csv> [--limit N] [--dry-run]\n' +
+			'       recant import local <notices.jsonl> [--dry-run]\n' +
 			'       recant import pubmed|europepmc|crossref|openalex [--fixture <file>] [--query <q>] [--limit N] [--dry-run]';
 		if (!source) {
 			console.error(importUsage);
@@ -463,6 +466,39 @@ async function main(argv: string[]): Promise<number> {
 						aliasesStored,
 						skipped,
 						firstSkipped,
+						dryRun: values['dry-run'],
+					},
+					null,
+					2,
+				),
+			);
+			return 0;
+		}
+
+		if (source === 'local') {
+			if (!file) {
+				console.error(importUsage);
+				return 2;
+			}
+			const sourceStore = new LocalRegister(file);
+			const notices = await sourceStore.all();
+			const aliases = await sourceStore.allAliases();
+			const register = values['dry-run'] ? undefined : registerFromEnv();
+			const counts = register
+				? await recordAll(register, notices)
+				: { recorded: 0, replaced: 0, duplicates: 0 };
+			let aliasesStored = 0;
+			if (register && register.recordAliases && aliases.length > 0) {
+				aliasesStored = await register.recordAliases(aliases);
+			}
+			console.log(
+				JSON.stringify(
+					{
+						source: 'local',
+						parsed: notices.length,
+						...counts,
+						aliases: aliases.length,
+						aliasesStored,
 						dryRun: values['dry-run'],
 					},
 					null,

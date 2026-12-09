@@ -5,8 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createNotice } from '../src/notice.js';
+import { LocalRegister } from '../src/register.js';
+import { SqliteRegister } from '../src/sqlite.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+const sqliteAvailable = await import('node:sqlite').then(
+	() => true,
+	() => false,
+);
 
 const pubmedXml = `<?xml version="1.0"?>
 <PubmedArticleSet>
@@ -55,6 +62,72 @@ const europePmcJson = JSON.stringify({
 	},
 });
 
+test('CLI import local copies a JSONL store into SQLite', { skip: !sqliteAvailable }, async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-import-'));
+	try {
+		const sourcePath = join(dir, 'source.jsonl');
+		const source = new LocalRegister(sourcePath);
+		const notice = createNotice({
+			subject: '10.5555/local.copy',
+			kind: 'retraction',
+			date: '2024-01-10',
+			evidenceUrl: 'https://doi.org/10.5555/local.copy.notice',
+			issuerKind: 'publisher',
+			issuerId: 'issuer:local-copy',
+			recordedAt: '2024-02-01T00:00:00.000Z',
+		});
+		await source.record(notice);
+		await source.recordAliases([
+			{
+				from: 'https://doi.org/10.5555/local.copy',
+				to: 'https://pubmed.ncbi.nlm.nih.gov/88/',
+				kind: 'same-work',
+			},
+		]);
+
+		const dbPath = join(dir, 'target.sqlite');
+		const env = {
+			...process.env,
+			RECANT_BACKEND: 'sqlite',
+			RECANT_DB: dbPath,
+			RECANT_TRUST: join(dir, 'trust.json'),
+			RECANT_IDENTITY: join(dir, 'identity.json'),
+			RECANT_SYNC: join(dir, 'sync'),
+		};
+		const result = spawnSync(
+			process.execPath,
+			[cli, 'import', 'local', sourcePath],
+			{ env, encoding: 'utf8' },
+		);
+		assert.equal(result.status, 0, result.stderr);
+		const report = JSON.parse(result.stdout) as {
+			source: string;
+			parsed: number;
+			recorded: number;
+			aliases: number;
+			aliasesStored: number;
+		};
+		assert.equal(report.source, 'local');
+		assert.equal(report.parsed, 1);
+		assert.equal(report.recorded, 1);
+		assert.equal(report.aliases, 1);
+		assert.equal(report.aliasesStored, 1);
+
+		const target = SqliteRegister.openSync(dbPath);
+		assert.deepEqual(await target.lookup([notice.subject]), [notice]);
+		assert.deepEqual(await target.aliases(['https://pubmed.ncbi.nlm.nih.gov/88/']), [
+			{
+				from: 'https://doi.org/10.5555/local.copy',
+				to: 'https://pubmed.ncbi.nlm.nih.gov/88/',
+				kind: 'same-work',
+			},
+		]);
+		target.close();
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('CLI imports PubMed and Europe PMC fixtures, records aliases, then checks by DOI', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-import-'));
 	try {
@@ -64,6 +137,7 @@ test('CLI imports PubMed and Europe PMC fixtures, records aliases, then checks b
 		await writeFile(europePmcFile, europePmcJson, 'utf8');
 		const env = {
 			...process.env,
+			RECANT_BACKEND: 'local',
 			RECANT_STORE: join(dir, 'notices.jsonl'),
 			RECANT_TRUST: join(dir, 'trust.json'),
 			RECANT_IDENTITY: join(dir, 'identity.json'),

@@ -14,6 +14,7 @@ Rough order. Each item should become a GitHub issue before work starts.
 ## v0.2 local data layer (night-shift branch)
 
 - [x] Opt-in SQLite backend (`RECANT_BACKEND=sqlite`, `node:sqlite`, WAL) with its own format version.
+- [x] SQLite as the default where `node:sqlite` is available, JSONL fallback, batch writes and `recant import local` for existing JSONL stores.
 - [x] Incremental sync: per-source cursors, `ingest_runs`, `quarantine`, `--since` and a Retraction Watch file cursor.
 - [x] PubMed, Europe PMC, Crossref and OpenAlex importers with injectable fetch and fixture tests.
 - [x] `recant explain`, coverage metadata, `recant doctor` and `recant snapshot`.

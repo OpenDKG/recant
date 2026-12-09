@@ -91,6 +91,61 @@ test('SQLite keeps the strongest observation on an id collision', { skip: !sqlit
 	}
 });
 
+test('SQLite recordMany batches inserts and collision rules', { skip: !sqliteAvailable }, async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-sqlite-'));
+	try {
+		const path = join(dir, 'batch.sqlite');
+		const other = createNotice({
+			subject: '10.5555/sqlite.2',
+			kind: 'correction',
+			date: '2024-02-01',
+			evidenceUrl: 'https://example.com/correction',
+			issuerKind: 'journal',
+			issuerId: 'issuer:journal',
+			recordedAt: '2024-02-02T00:00:00.000Z',
+		});
+		const register = SqliteRegister.openSync(path);
+		assert.deepEqual(await register.recordMany([notice, other]), {
+			recorded: 2,
+			replaced: 0,
+			duplicates: 0,
+		});
+		assert.deepEqual(await register.recordMany([notice, other]), {
+			recorded: 0,
+			replaced: 0,
+			duplicates: 2,
+		});
+		// Same id, stronger claimed issuer kind: the batch keeps the strong one.
+		const community = createNotice({
+			subject: '10.5555/sqlite.batch',
+			kind: 'retraction',
+			date: '2024-01-10',
+			evidenceUrl: 'https://example.com/batch',
+			issuerKind: 'community',
+			issuerId: 'issuer:batch',
+			recordedAt: '2024-01-01T00:00:00.000Z',
+		});
+		const publisher = createNotice({
+			subject: '10.5555/sqlite.batch',
+			kind: 'retraction',
+			date: '2024-01-10',
+			evidenceUrl: 'https://example.com/batch',
+			issuerKind: 'publisher',
+			issuerId: 'issuer:batch',
+			recordedAt: '2024-01-02T00:00:00.000Z',
+		});
+		assert.deepEqual(await register.recordMany([community, publisher]), {
+			recorded: 1,
+			replaced: 1,
+			duplicates: 0,
+		});
+		assert.equal((await register.lookup([community.subject]))[0]?.issuer.kind, 'publisher');
+		register.close();
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('a SQLite store with a different format is rejected', { skip: !sqliteAvailable }, async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-sqlite-'));
 	try {

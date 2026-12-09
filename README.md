@@ -3,7 +3,9 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft, v0.2.1 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 119 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft, v0.3.0 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 125 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+>
+> **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
 > **Upgrading from 0.1.0:** notice ids changed. Delete `.recant/` and re-import your sources; old DKG Knowledge Assets without an issuer id are rejected.
 
@@ -138,8 +140,11 @@ recant trust list
 The night-shift branch adds the local v0.2 capabilities:
 
 ```bash
-# SQLite instead of JSONL (Node 24+; JSONL stays the default)
-RECANT_BACKEND=sqlite node dist/src/cli.js doctor
+# SQLite is the default where node:sqlite is available
+node dist/src/cli.js doctor
+
+# Copy an existing JSONL store into the default SQLite backend
+node dist/src/cli.js import local .recant/notices.jsonl
 
 # Scholarly importers: live, or from a saved fixture for offline tests
 node dist/src/cli.js import pubmed --fixture pubmed.xml
@@ -178,7 +183,7 @@ writes nothing; Retraction Watch uses the file's mtime+size as its cursor.
     "recant": {
       "command": "node",
       "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
-      "env": { "RECANT_STORE": "/path/to/notices.jsonl" }
+      "env": { "RECANT_DB": "/path/to/notices.sqlite" }
     }
   }
 }
@@ -192,9 +197,9 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RECANT_BACKEND` | `local` | `local`, `sqlite` or `dkg` |
-| `RECANT_STORE` | `.recant/notices.jsonl` | Local JSONL register file |
-| `RECANT_DB` | `.recant/notices.sqlite` | SQLite register file when `RECANT_BACKEND=sqlite` |
+| `RECANT_BACKEND` | `sqlite` when `node:sqlite` is available, else `local` | `local`, `sqlite` or `dkg` |
+| `RECANT_STORE` | `.recant/notices.jsonl` | Local JSONL register file (`RECANT_BACKEND=local`) |
+| `RECANT_DB` | `.recant/notices.sqlite` | SQLite register file (default backend when available) |
 | `DKG_URL` | `http://127.0.0.1:9200` | DKG V10 node |
 | `DKG_TOKEN` | — | Agent-scoped bearer token (never the node-admin token) |
 | `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |
@@ -211,9 +216,9 @@ Each notice becomes one Knowledge Asset named `recant-notice-<hash>`. It is writ
 ## Library
 
 ```ts
-import { checkSources, LocalRegister, trustFromEnv } from '@opendkg/recant';
+import { checkSources, registerFromEnv, trustFromEnv } from '@opendkg/recant';
 
-const register = new LocalRegister('.recant/notices.jsonl');
+const register = registerFromEnv();
 const trust = await trustFromEnv();
 const result = await checkSources(register, { text: draftAnswer }, { trust });
 for (const r of result.results) console.log(r.verdict, r.input.value, r.summary);
@@ -235,8 +240,8 @@ src/
   verdict.ts          chronological verdict engine with tier precedence
   rdf.ts              notice <-> RDF quads, injection-safe SPARQL
   dkg.ts              minimal DKG V10 HTTP client
-  register.ts         LocalRegister (JSONL), DkgRegister and alias storage
-  sqlite.ts           opt-in SQLite backend (node:sqlite, WAL)
+  register.ts         LocalRegister (JSONL), DkgRegister, batch writes and alias storage
+  sqlite.ts           SQLite backend (default when node:sqlite is available, WAL)
   check.ts            scan text, look up, format
   explain.ts          verdict trace and recant explain
   doctor.ts           local format and count checks

@@ -8,7 +8,7 @@ import { importEuropePmc } from './importers/europepmc.js';
 import { importOpenAlex } from './importers/openalex.js';
 import { importPubmed } from './importers/pubmed.js';
 import { importRetractionWatchStream } from './importers/retraction-watch.js';
-import type { Register } from './register.js';
+import { recordAll, type Register } from './register.js';
 import { loadSqliteModule } from './sqlite.js';
 import type { Alias, Notice } from './types.js';
 
@@ -584,14 +584,10 @@ export async function runSync(options: SyncOptions): Promise<SyncReport> {
 	let duplicates = 0;
 	let aliasesStored = 0;
 	if (!options.dryRun) {
-		for (const notice of report.notices) {
-			const result = await register.record(notice);
-			if (result.status === 'duplicate') duplicates++;
-			else {
-				recorded++;
-				if (result.status === 'replaced') replaced++;
-			}
-		}
+		const counts = await recordAll(register, report.notices);
+		recorded = counts.recorded;
+		replaced = counts.replaced;
+		duplicates = counts.duplicates;
 		if (register.recordAliases && report.aliases.length > 0) {
 			aliasesStored = await register.recordAliases(report.aliases);
 		}

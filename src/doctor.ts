@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { trustPathFromEnv } from './config.js';
+import { defaultBackend, jsonlStoreShadowError, trustPathFromEnv } from './config.js';
 import { isValidIssuerId } from './notice.js';
 import { LocalRegister } from './register.js';
 import { SqliteRegister } from './sqlite.js';
@@ -68,7 +68,7 @@ async function identityCheck(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {
 }
 
 export async function runDoctor(env: NodeJS.ProcessEnv = process.env): Promise<DoctorReport> {
-	const backend = (env.RECANT_BACKEND ?? 'local').toLowerCase();
+	const backend = (env.RECANT_BACKEND ?? defaultBackend()).toLowerCase();
 	const checks: DoctorCheck[] = [];
 	const report: DoctorReport = { ok: true, backend, checks };
 
@@ -117,20 +117,25 @@ export async function runDoctor(env: NodeJS.ProcessEnv = process.env): Promise<D
 			checks.push({ name: 'aliases', ok: false, detail: (error as Error).message });
 		}
 	} else {
-		const dbPath = env.RECANT_DB ?? '.recant/notices.sqlite';
-		try {
-			const register = SqliteRegister.openSync(dbPath);
+		const shadow = jsonlStoreShadowError(env);
+		if (shadow) {
+			checks.push({ name: 'store', ok: false, detail: shadow });
+		} else {
+			const dbPath = env.RECANT_DB ?? '.recant/notices.sqlite';
 			try {
-				const notices = await register.size();
-				const aliases = await register.aliasCount();
-				checks.push({ name: 'store', ok: true, detail: `${notices} notice(s), SQLite format accepted` });
-				checks.push({ name: 'aliases', ok: true, detail: `${aliases} alias link(s), format accepted` });
-				report.counts = { ...(report.counts ?? {}), notices, aliases };
-			} finally {
-				register.close();
+				const register = SqliteRegister.openSync(dbPath);
+				try {
+					const notices = await register.size();
+					const aliases = await register.aliasCount();
+					checks.push({ name: 'store', ok: true, detail: `${notices} notice(s), SQLite format accepted` });
+					checks.push({ name: 'aliases', ok: true, detail: `${aliases} alias link(s), format accepted` });
+					report.counts = { ...(report.counts ?? {}), notices, aliases };
+				} finally {
+					register.close();
+				}
+			} catch (error) {
+				checks.push({ name: 'store', ok: false, detail: (error as Error).message });
 			}
-		} catch (error) {
-			checks.push({ name: 'store', ok: false, detail: (error as Error).message });
 		}
 	}
 

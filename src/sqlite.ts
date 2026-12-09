@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Alias, Notice } from './types.js';
-import { normaliseAlias, type RecordResult, type Register, type RegisterInfo } from './register.js';
+import { normaliseAlias, type RecordBatchResult, type RecordResult, type Register, type RegisterInfo } from './register.js';
 import { ISSUER_WEIGHT } from './verdict.js';
 
 /**
@@ -136,6 +136,58 @@ export class SqliteRegister implements Register {
 				JSON.stringify(notice),
 			);
 		return { id: notice.id, status: 'recorded' };
+	}
+
+	async recordMany(notices: readonly Notice[]): Promise<RecordBatchResult> {
+		const counts: RecordBatchResult = { recorded: 0, replaced: 0, duplicates: 0 };
+		if (notices.length === 0) return counts;
+		const select = this.db.prepare('SELECT body FROM notices WHERE id = ?');
+		const insert = this.db.prepare(
+			`INSERT INTO notices
+			 (id, subject, kind, date, evidence_url, issuer_kind, issuer_id, recorded_at, body)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		);
+		const update = this.db.prepare(
+			'UPDATE notices SET kind = ?, issuer_kind = ?, recorded_at = ?, body = ? WHERE id = ?',
+		);
+		this.db.exec('BEGIN');
+		try {
+			for (const notice of notices) {
+				const existing = select.get(notice.id) as { body: string } | undefined;
+				if (existing) {
+					let previous: Notice;
+					try {
+						previous = JSON.parse(existing.body) as Notice;
+					} catch {
+						previous = notice;
+					}
+					if (!stronger(notice, previous)) {
+						counts.duplicates++;
+						continue;
+					}
+					update.run(notice.kind, notice.issuer.kind, notice.recordedAt, JSON.stringify(notice), notice.id);
+					counts.replaced++;
+					continue;
+				}
+				insert.run(
+					notice.id,
+					notice.subject,
+					notice.kind,
+					notice.date,
+					notice.evidenceUrl,
+					notice.issuer.kind,
+					notice.issuer.id,
+					notice.recordedAt,
+					JSON.stringify(notice),
+				);
+				counts.recorded++;
+			}
+			this.db.exec('COMMIT');
+		} catch (error) {
+			this.db.exec('ROLLBACK');
+			throw error;
+		}
+		return counts;
 	}
 
 	async lookup(subjects: readonly string[]): Promise<Notice[]> {
