@@ -41,6 +41,7 @@ test('a healthy local store, alias file and trust file pass doctor', async () =>
 		await new TrustStore(trust).add({ issuerId: 'issuer:test', tier: 'tier-1', scopes: ['global'] });
 
 		const report = await runDoctor({
+			RECANT_BACKEND: 'local',
 			RECANT_STORE: store,
 			RECANT_TRUST: trust,
 			RECANT_ISSUER_ID: 'local:doctor',
@@ -62,6 +63,7 @@ test('a v0.1.0 store fails doctor with the re-import reason', async () => {
 		const store = join(dir, 'notices.jsonl');
 		await writeFile(store, `${JSON.stringify(notice)}\n`, 'utf8');
 		const report = await runDoctor({
+			RECANT_BACKEND: 'local',
 			RECANT_STORE: store,
 			RECANT_TRUST: join(dir, 'missing-trust.json'),
 			RECANT_ISSUER_ID: 'local:doctor',
@@ -80,6 +82,7 @@ test('a malformed trust file fails doctor', async () => {
 		const trust = join(dir, 'trust.json');
 		await writeFile(trust, '{"version":1,"entries":"nope"}', 'utf8');
 		const report = await runDoctor({
+			RECANT_BACKEND: 'local',
 			RECANT_STORE: join(dir, 'missing.jsonl'),
 			RECANT_TRUST: trust,
 			RECANT_ISSUER_ID: 'local:doctor',
@@ -117,6 +120,7 @@ test('a missing identity is not a failure; an invalid backend and missing DKG co
 	const dir = await mkdtemp(join(tmpdir(), 'recant-doctor-'));
 	try {
 		const report = await runDoctor({
+			RECANT_BACKEND: 'local',
 			RECANT_STORE: join(dir, 'missing.jsonl'),
 			RECANT_TRUST: join(dir, 'missing-trust.json'),
 			RECANT_IDENTITY: join(dir, 'missing-identity.json'),

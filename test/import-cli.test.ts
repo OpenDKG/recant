@@ -137,6 +137,7 @@ test('CLI imports PubMed and Europe PMC fixtures, records aliases, then checks b
 		await writeFile(europePmcFile, europePmcJson, 'utf8');
 		const env = {
 			...process.env,
+			RECANT_BACKEND: 'local',
 			RECANT_STORE: join(dir, 'notices.jsonl'),
 			RECANT_TRUST: join(dir, 'trust.json'),
 			RECANT_IDENTITY: join(dir, 'identity.json'),

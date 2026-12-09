@@ -1,13 +1,14 @@
+import { existsSync } from 'node:fs';
 import { DkgClient } from './dkg.js';
 import { DkgRegister, LocalRegister, type Register } from './register.js';
-import { SqliteRegister } from './sqlite.js';
+import { loadSqliteModule, SqliteRegister } from './sqlite.js';
 import { TrustStore, type TrustRegistry } from './trust.js';
 
 /**
  * Configuration comes from environment variables so that the CLI and the MCP
  * server behave the same way:
  *
- *   RECANT_BACKEND        local (default) | sqlite | dkg
+ *   RECANT_BACKEND        sqlite when node:sqlite is available, else local; dkg is explicit
  *   RECANT_STORE          path of the local JSON Lines file (default .recant/notices.jsonl)
  *   RECANT_DB             path of the SQLite file (default .recant/notices.sqlite)
  *   DKG_URL               DKG V10 node, e.g. http://127.0.0.1:9200
@@ -15,11 +16,50 @@ import { TrustStore, type TrustRegistry } from './trust.js';
  *   DKG_CONTEXT_GRAPH     Context Graph id that holds the register
  *   DKG_AGENT_ADDRESS     optional agent address
  *   RECANT_TRUST          path of the local trust registry (default .recant/trust.json)
+ *   RECANT_SYNC           sync state base path (default .recant/sync)
  */
+
+/** SQLite is the default where node:sqlite exists; Node 22 builds without it fall back to JSONL. */
+export function sqliteBackendAvailable(): boolean {
+	try {
+		loadSqliteModule();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function defaultBackend(): 'local' | 'sqlite' {
+	return sqliteBackendAvailable() ? 'sqlite' : 'local';
+}
+
+/**
+ * A JSONL store must not be silently shadowed by a new, empty SQLite database.
+ * This only applies when the backend was not chosen explicitly; an explicit
+ * RECANT_BACKEND=sqlite is a deliberate choice and skips the guard.
+ */
+export function jsonlStoreShadowError(env: NodeJS.ProcessEnv = process.env): string | undefined {
+	if (env.RECANT_BACKEND?.trim()) return undefined;
+	if (defaultBackend() !== 'sqlite') return undefined;
+	const jsonl = env.RECANT_STORE ?? '.recant/notices.jsonl';
+	const db = env.RECANT_DB ?? '.recant/notices.sqlite';
+	if (!existsSync(jsonl) || existsSync(db)) return undefined;
+	return (
+		`A JSONL store exists at "${jsonl}" but no SQLite store exists at "${db}". ` +
+		`Set RECANT_BACKEND=local to keep using JSONL, or copy it into SQLite with: ` +
+		`RECANT_BACKEND=sqlite recant import local "${jsonl}"`
+	);
+}
+
 export function registerFromEnv(env: NodeJS.ProcessEnv = process.env): Register {
-	const backend = (env.RECANT_BACKEND ?? 'local').toLowerCase();
+	const explicit = env.RECANT_BACKEND?.trim().toLowerCase();
+	const backend = explicit || defaultBackend();
 	if (backend === 'local') return new LocalRegister(env.RECANT_STORE ?? '.recant/notices.jsonl');
-	if (backend === 'sqlite') return SqliteRegister.openSync(env.RECANT_DB ?? '.recant/notices.sqlite');
+	if (backend === 'sqlite') {
+		const shadow = jsonlStoreShadowError(env);
+		if (shadow) throw new Error(shadow);
+		return SqliteRegister.openSync(env.RECANT_DB ?? '.recant/notices.sqlite');
+	}
 	if (backend !== 'dkg') throw new Error(`RECANT_BACKEND must be "local", "sqlite" or "dkg" (got "${backend}")`);
 	const baseUrl = env.DKG_URL ?? 'http://127.0.0.1:9200';
 	const contextGraphId = env.DKG_CONTEXT_GRAPH;
