@@ -54,6 +54,14 @@ test('the JSONL sync store round-trips cursors, runs and quarantine', async () =
 			updatedAt: '2024-01-01T00:00:01.000Z',
 			lastRunId: 'sync:1',
 		});
+		assert.deepEqual(await reloaded.listCursors(), [
+			{
+				source: 'pubmed',
+				cursor: '2024-01-01',
+				updatedAt: '2024-01-01T00:00:01.000Z',
+				lastRunId: 'sync:1',
+			},
+		]);
 		const state = await reloaded.load();
 		assert.equal(state.cursors.length, 1);
 		assert.equal(state.runs.length, 1);
@@ -85,6 +93,7 @@ test('the SQLite sync store round-trips cursors, runs and quarantine', { skip: !
 
 		const reopened = SqliteSyncStore.openSync(db);
 		assert.equal((await reopened.getCursor('crossref'))?.cursor, '2024-02-01');
+		assert.equal((await reopened.listCursors()).length, 1);
 		const state = await reopened.load();
 		assert.equal(state.cursors.length, 1);
 		assert.equal(state.runs.length, 1);

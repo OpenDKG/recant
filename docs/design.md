@@ -134,7 +134,7 @@ These are local, tested capabilities. They do not change the RDF mapping or the 
 
 ### Coverage and explain
 
-Every `SourceVerdict` carries `coverage`: the backend plus import sources that contributed, the store's last write time, `entityType`, `venueInCoverage` (false for an arbitrary URL) and `outOfScope`. `recant explain <identifier>` adds a `trace` with every notice considered, its effect (`active`, `cleared`, `superseded`, `recorded`), the reinstatement that cleared it, the alias hop and the effective trust tier.
+Every `SourceVerdict` carries `coverage`: the backend plus import sources that contributed, a `sourceSync` entry per synced source with its last sync and cursor, the newest `lastSyncedAt`, `entityType`, `venueInCoverage` (false for an arbitrary URL) and `outOfScope`. The check reads the injected sync store; without one it falls back to the store mtime. `recant explain <identifier>` adds a `trace` with every notice considered, its effect (`active`, `cleared`, `superseded`, `recorded`), the reinstatement that cleared it, the alias hop and the effective trust tier.
 
 ### Backends
 

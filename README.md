@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft, v0.3.0 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 125 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft, v0.3.1 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 126 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -164,8 +164,9 @@ node dist/src/cli.js sync status
 node dist/src/cli.js snapshot --out snapshots/
 ```
 
-Every verdict now carries `coverage` (sources, lastSyncedAt, entityType,
-venueInCoverage, outOfScope), and every retraction carries an explain trace.
+Every verdict now carries `coverage` (sources, per-source `sourceSync` with
+last sync and cursor, lastSyncedAt, entityType, venueInCoverage, outOfScope),
+and every retraction carries an explain trace.
 The gold-set harness lives in `test/eval/`; the local 1,050-case run is
 documented in [docs/evaluation.md](docs/evaluation.md) with 100% precision and
 recall. `createRecantModule` is the library-only DKG-Wiki adapter: no second
