@@ -11,13 +11,23 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [x] Streaming Retraction Watch import, URLS evidence fallback, and typed DOI–PMID aliases.
 - [x] Register and alias reload without restarting the MCP server.
 
+## v0.2 local data layer (night-shift branch)
+
+- [x] Opt-in SQLite backend (`RECANT_BACKEND=sqlite`, `node:sqlite`, WAL) with its own format version.
+- [x] PubMed, Europe PMC, Crossref and OpenAlex importers with injectable fetch and fixture tests.
+- [x] `recant explain`, coverage metadata, `recant doctor` and `recant snapshot`.
+- [x] Gold-set harness with a synthetic set and CSV export.
+- [x] Library-only DKG-Wiki adapter (`createRecantModule`).
+- [ ] Live API validation against PubMed, Europe PMC, Crossref and OpenAlex.
+- [ ] The real 500 retractions + 500 controls + 50 adversarial gold set and published precision/recall.
+
 ## v0.2: make it real on the DKG
 
 - [ ] Run against a live DKG V10 node and fix whatever the mock missed (response shapes, query view, share recovery jobs).
 - [ ] Publish sealed notices to **Verifiable Memory** so they are permanent and anchored on chain, and record the UAL on each notice. Until then the register is replicated but not immutable.
 - [ ] Batch import: many notices per Knowledge Asset, sized against the Shared Working Memory payload limit measured on the live node, so that a full Retraction Watch import is affordable.
 - [ ] Local cache in front of the DKG backend for fast repeated checks.
-- [ ] Alias links on the DKG backend (v0.1.1 stores them in the local JSONL backend only).
+- [ ] Alias links on the DKG backend (local JSONL and SQLite support them).
 
 ## v0.3: trust
 
@@ -33,6 +43,9 @@ Rough order. Each item should become a GitHub issue before work starts.
 
 ## Integrations
 
+- [ ] DKG-Wiki imports `createRecantModule` and registers `check_sources` in its existing MCP hub.
+- [ ] DKG-Sidekick panel for the register.
+- [ ] axiom-mcp-guard inspects the read-only `check_sources` result.
 - [ ] Source-Watch calls `check_sources` during scans.
 - [ ] A DKG Swarm listing so agents can find the register.
 - [ ] A browser extension badge on DOI links (later).
