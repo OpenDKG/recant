@@ -60,3 +60,13 @@ test('a failed OpenAlex request rejects with the HTTP status', async () => {
 	const fetchImpl = (async () => new Response('down', { status: 429 })) as typeof fetch;
 	await assert.rejects(importOpenAlex({ fetchImpl }), /OpenAlex works request failed: HTTP 429/);
 });
+
+test('OpenAlex since adds from_updated_date', async () => {
+	const calls: string[] = [];
+	const fetchImpl = (async (url: string | URL) => {
+		calls.push(String(url));
+		return new Response(JSON.stringify({ results: [] }), { status: 200 });
+	}) as typeof fetch;
+	await fetchOpenAlexWorks({ fetchImpl, since: '2024-01-01', limit: 1 });
+	assert.match(calls[0]!, /filter=is_retracted%3Atrue%2Cfrom_updated_date%3A2024-01-01/);
+});

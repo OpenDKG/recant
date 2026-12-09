@@ -40,6 +40,8 @@ export interface PubmedFetchOptions {
 	query?: string;
 	limit?: number;
 	apiKey?: string;
+	/** ISO date; restricts esearch by Entrez date for incremental sync. */
+	since?: string;
 }
 
 export interface PubmedOptions extends PubmedFetchOptions {
@@ -238,9 +240,14 @@ export async function fetchPubmedArticles(options: PubmedFetchOptions = {}): Pro
 	const limit = Math.max(1, Math.min(200, options.limit ?? 20));
 	const query = options.query ?? '"Retraction Notice"[pt]';
 	const key = options.apiKey ? `&api_key=${encodeURIComponent(options.apiKey)}` : '';
+	const since = options.since?.trim();
+	const today = new Date().toISOString().slice(0, 10).replace(/-/g, '/');
+	const dateFilter = since
+		? `&datetype=edat&mindate=${since.replace(/-/g, '/')}&maxdate=${today}`
+		: '';
 	const searchUrl =
 		`${base}/esearch.fcgi?db=pubmed&term=${encodeURIComponent(query)}` +
-		`&retmode=json&retmax=${limit}&sort=date${key}`;
+		`&retmode=json&retmax=${limit}&sort=date${dateFilter}${key}`;
 	const searchResponse = await fetchImpl(searchUrl);
 	if (!searchResponse.ok) throw new Error(`PubMed esearch failed: HTTP ${searchResponse.status}`);
 	const search = (await searchResponse.json()) as { esearchresult?: { idlist?: string[] } };

@@ -66,6 +66,8 @@ export interface CrossrefOptions {
 	limit?: number;
 	mailto?: string;
 	recordedBy?: string;
+	/** ISO date; adds from-created-date for incremental sync. */
+	since?: string;
 }
 
 interface CrossrefJson {
@@ -172,7 +174,10 @@ export async function fetchCrossrefWorks(options: CrossrefOptions = {}): Promise
 	const fetchImpl = options.fetchImpl ?? fetch;
 	const base = (options.baseUrl ?? 'https://api.crossref.org').replace(/\/$/, '');
 	const limit = Math.max(1, Math.min(100, options.limit ?? 20));
-	const filter = options.filter ?? 'update-type:retraction';
+	const filter = [
+		options.filter ?? 'update-type:retraction',
+		...(options.since ? [`from-created-date:${options.since}`] : []),
+	].join(',');
 	const mailto = options.mailto ? `&mailto=${encodeURIComponent(options.mailto)}` : '';
 	const url = `${base}/works?filter=${encodeURIComponent(filter)}&rows=${limit}${mailto}`;
 	const response = await fetchImpl(url);

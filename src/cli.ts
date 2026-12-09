@@ -15,6 +15,7 @@ import { importOpenAlex, openAlexToReport, parseOpenAlexWorks } from './importer
 import { serveStdio } from './mcp.js';
 import { createNotice, NoticeValidationError } from './notice.js';
 import { createSnapshot, formatSnapshot } from './snapshot.js';
+import { runSync, syncStoreFromEnv } from './sync.js';
 import { authorityOf, TrustStore } from './trust.js';
 import type { Alias, Notice } from './types.js';
 
@@ -31,6 +32,10 @@ Usage:
   recant trust list [--json]
   recant doctor [--json]                            (check local formats and counts)
   recant snapshot --out <dir> [--json]              (write an unsigned SHA-256 manifest)
+  recant sync <source> [--since YYYY-MM-DD] [--limit N] [--force] [--dry-run]
+              [--query <q>] [--api-key <key>] [--mailto <addr>]
+  recant sync retraction-watch --file <file.csv> [--force] [--dry-run]
+  recant sync status [--json]                        (cursors, recent runs, quarantine)
   recant import retraction-watch <file.csv> [--limit N] [--dry-run]
   recant import pubmed|europepmc|crossref|openalex [--fixture <file>] [--query <q>]
              [--limit N] [--dry-run]
@@ -133,6 +138,86 @@ async function main(argv: string[]): Promise<number> {
 		const report = await runDoctor();
 		console.log(values.json ? JSON.stringify(report, null, 2) : formatDoctor(report));
 		return report.ok ? 0 : 1;
+	}
+
+	if (command === 'sync') {
+		const [sub, ...syncArgs] = rest;
+		if (sub === 'status') {
+			const { values } = parseArgs({
+				args: syncArgs,
+				options: { json: { type: 'boolean', default: false } },
+			});
+			const store = syncStoreFromEnv();
+			const state = await store.load();
+			if (values.json) {
+				console.log(JSON.stringify(state, null, 2));
+			} else {
+				const lines = ['source\tcursor\tupdatedAt\tlastRunId'];
+				for (const cursor of state.cursors) {
+					lines.push(`${cursor.source}\t${cursor.cursor ?? '-'}\t${cursor.updatedAt}\t${cursor.lastRunId}`);
+				}
+				lines.push(`runs ${state.runs.length}`, `quarantine ${state.quarantine.length}`);
+				console.log(lines.join('\n'));
+			}
+			return 0;
+		}
+		if (!sub) {
+			console.error(
+				'Usage: recant sync <source> [--since YYYY-MM-DD] [--limit N] [--force] [--dry-run]\n' +
+					'       recant sync retraction-watch --file <file.csv> [--force] [--dry-run]\n' +
+					'       recant sync status [--json]',
+			);
+			return 2;
+		}
+		const { values } = parseArgs({
+			args: syncArgs,
+			options: {
+				since: { type: 'string' },
+				limit: { type: 'string' },
+				force: { type: 'boolean', default: false },
+				'dry-run': { type: 'boolean', default: false },
+				query: { type: 'string' },
+				'api-key': { type: 'string' },
+				mailto: { type: 'string' },
+				'base-url': { type: 'string' },
+				file: { type: 'string' },
+				by: { type: 'string' },
+			},
+		});
+		const limit = values.limit ? Number.parseInt(values.limit, 10) : undefined;
+		const apiKey =
+			values['api-key'] ??
+			(sub === 'pubmed'
+				? process.env.PUBMED_API_KEY
+				: sub === 'openalex'
+					? process.env.OPENALEX_API_KEY
+					: undefined);
+		const report = await runSync({
+			source: sub,
+			register: registerFromEnv(),
+			syncStore: syncStoreFromEnv(),
+			...(values.since ? { since: values.since } : {}),
+			...(values.force ? { force: true } : {}),
+			...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+			...(values.query ? { query: values.query } : {}),
+			...(values['base-url'] ? { baseUrl: values['base-url'] } : {}),
+			...(apiKey ? { apiKey } : {}),
+			...(values.mailto ? { mailto: values.mailto } : {}),
+			...(values.file ? { file: values.file } : {}),
+			...(values['dry-run'] ? { dryRun: true } : {}),
+			...(values.by ? { recordedBy: values.by } : {}),
+		});
+		if (
+			(sub === 'pubmed' || sub === 'crossref') &&
+			!(await trustFromEnv()).entries.has(`importer:${sub}`)
+		) {
+			console.error(
+				`hint: importer:${sub} is not in the trust registry; imported notices stay unverified (caution). ` +
+					`Run: recant trust add importer:${sub} --tier tier-1 --scope global`,
+			);
+		}
+		console.log(JSON.stringify(report, null, 2));
+		return 0;
 	}
 
 	if (command === 'snapshot') {

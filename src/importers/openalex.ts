@@ -36,6 +36,8 @@ export interface OpenAlexOptions {
 	filter?: string;
 	limit?: number;
 	apiKey?: string;
+	/** ISO date; adds from_updated_date for incremental sync. */
+	since?: string;
 }
 
 interface OpenAlexJson {
@@ -92,7 +94,10 @@ export async function fetchOpenAlexWorks(options: OpenAlexOptions = {}): Promise
 	const fetchImpl = options.fetchImpl ?? fetch;
 	const base = (options.baseUrl ?? 'https://api.openalex.org').replace(/\/$/, '');
 	const limit = Math.max(1, Math.min(100, options.limit ?? 25));
-	const filter = options.filter ?? 'is_retracted:true';
+	const filter = [
+		options.filter ?? 'is_retracted:true',
+		...(options.since ? [`from_updated_date:${options.since}`] : []),
+	].join(',');
 	const apiKey = options.apiKey ? `&api_key=${encodeURIComponent(options.apiKey)}` : '';
 	const url =
 		`${base}/works?filter=${encodeURIComponent(filter)}&per-page=${limit}` +

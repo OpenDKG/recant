@@ -7,6 +7,7 @@ export * from './rdf.js';
 export * from './dkg.js';
 export * from './register.js';
 export * from './sqlite.js';
+export * from './sync.js';
 export * from './check.js';
 export * from './explain.js';
 export * from './doctor.js';
