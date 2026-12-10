@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft — current release is 0.4.1 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 141 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft — current release is 0.4.1 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 142 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -124,7 +124,7 @@ node dist/src/cli.js trust add importer:retraction-watch --tier tier-1 --scope g
 node dist/src/cli.js import retraction-watch test/fixtures/retraction-watch-sample.csv
 
 # Record a notice by hand (explicit issuer id; --issuer alone is only the kind,
-# and without --issuer-id a new local:<uuid> is generated in .recant/identity.json)
+# and without --issuer-id a new local:<uuid> is generated next to the store (default .recant/identity.json))
 node dist/src/cli.js add --subject https://example.com/viral-claim --kind fact-check \
   --rating false --date 2026-11-30 --evidence https://example.org/factcheck/123 \
   --issuer fact-checker --issuer-id issuer:example-fact-checker --issuer-name "Example Fact Check"
@@ -162,7 +162,7 @@ recant trust list
 - `tier-1` inside scope is the only tier that produces `do-not-cite`.
 - `tier-2` is verified but still caution, `tier-3` is community, `tier-0` is advisory.
 - An unregistered issuer, or one outside its scope, is treated as unverified: caution with `outOfScope`.
-- Manual notices are recorded under `local:<uuid>` from `.recant/identity.json` (override with `RECANT_ISSUER_ID`). Without a registry entry they are advisory. `--issuer` is only the issuer kind; pass `--issuer-id` to choose the id explicitly instead of generating `local:<uuid>`.
+- Manual notices are recorded under `local:<uuid>` from the identity file next to the configured store (default `.recant/identity.json`; override with `RECANT_ISSUER_ID`). Without a registry entry they are advisory. `--issuer` is only the issuer kind; pass `--issuer-id` to choose the id explicitly instead of generating `local:<uuid>`.
 - `--issn` lets a journal claim authority for a notice whose subject DOI belongs to that journal.
 
 ### v0.2 data layer
@@ -222,11 +222,13 @@ Evidence-kit remains a DKG Knowledge Asset verifier, not a manifest signer.
     "recant": {
       "command": "node",
       "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
-      "env": { "RECANT_DB": "/path/to/notices.sqlite" }
+      "env": { "RECANT_DB": "/path/to/notices.sqlite", "RECANT_TRUST": "/path/to/trust.json" }
     }
   }
 }
 ```
+
+Trust defaults to `trust.json` next to `RECANT_DB` when `RECANT_TRUST` is not set (see the env table below) — pin it explicitly when the trust registry lives elsewhere, as in this example.
 
 The server offers one read-only tool, `check_sources`, which takes `text` (a draft or reference list) or `identifiers`. Agents cannot write notices through MCP in v0.1. That's deliberate: an agent that could both write and read the register could mark sources it dislikes as retracted.
 
@@ -243,9 +245,9 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 | `DKG_TOKEN` | — | Agent-scoped bearer token (never the node-admin token) |
 | `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |
 | `DKG_AGENT_ADDRESS` | — | Optional agent address |
-| `RECANT_TRUST` | `.recant/trust.json` | Local trust registry |
-| `RECANT_SYNC` | `.recant/sync` | Sync cursor/runs/quarantine base path (local backend) |
-| `RECANT_IDENTITY` | `.recant/identity.json` | Local issuer id for manual notices |
+| `RECANT_TRUST` | `trust.json` next to an explicit `RECANT_STORE`/`RECANT_DB`, else `.recant/trust.json` | Local trust registry |
+| `RECANT_SYNC` | `sync` next to an explicit store/db, else `.recant/sync` (local backend) | Sync cursor/runs/quarantine base path (local backend) |
+| `RECANT_IDENTITY` | `identity.json` next to an explicit store/db, else `.recant/identity.json` | Local issuer id for manual notices |
 | `RECANT_ISSUER_ID` | — | Override the identity file (CI, shared team identity) |
 | `PUBMED_API_KEY` | — | Optional PubMed E-utilities key (higher rate limit) |
 | `OPENALEX_API_KEY` | — | OpenAlex key for live alias enrichment |
