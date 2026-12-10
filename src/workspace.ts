@@ -1,7 +1,11 @@
+import { createRequire } from 'node:module';
 import { checkSources as runCheckSources, type CheckRequest, type CheckResult } from './check.js';
 import { trustFromEnv } from './config.js';
 import { LocalRegister, type Register } from './register.js';
 import type { TrustRegistry } from './trust.js';
+
+const require = createRequire(import.meta.url);
+const PACKAGE_VERSION = (require('../../package.json') as { version?: string }).version ?? '0.0.0';
 
 /**
  * Library-only integration point for DKG-Wiki. Recant enters the Workspace as
@@ -12,7 +16,7 @@ import type { TrustRegistry } from './trust.js';
 export const RECANT_WORKSPACE_MODULE = {
 	name: 'recant',
 	title: 'Recant retraction register',
-	version: '0.1.1',
+	version: PACKAGE_VERSION,
 	transport: 'in-process',
 	readOnly: true,
 	tools: ['check_sources'],

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,9 @@ import { createNotice } from '../src/notice.js';
 import { LocalRegister } from '../src/register.js';
 import { createTrustRegistry, TrustStore } from '../src/trust.js';
 import { createRecantModule, RECANT_WORKSPACE_MODULE } from '../src/workspace.js';
+
+const require = createRequire(import.meta.url);
+const PACKAGE_VERSION = (require('../../package.json') as { version: string }).version;
 
 const notice = createNotice({
 	subject: '10.5555/workspace.1',
@@ -28,6 +32,7 @@ test('the Workspace adapter is read-only and exposes only checkSources', async (
 		const register = new LocalRegister(join(dir, 'notices.jsonl'));
 		await register.record(notice);
 		const module = createRecantModule({ register, trust });
+		assert.equal(module.descriptor.version, PACKAGE_VERSION);
 		assert.equal(module.descriptor.readOnly, true);
 		assert.deepEqual(module.descriptor.tools, ['check_sources']);
 		assert.deepEqual(module.descriptor.writes, []);
