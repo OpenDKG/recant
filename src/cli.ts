@@ -57,7 +57,7 @@ Tiers:    tier-0, tier-1, tier-2, tier-3
 Scopes:   global, doi:<prefix>, issn:<issn>
 Ratings:  false, misleading, mixed, true   (fact-check only)
 
-Backend is chosen with RECANT_BACKEND=local|dkg. See README.md for DKG settings.`;
+Backend is chosen with RECANT_BACKEND=local|sqlite|dkg. See README.md for DKG settings.`;
 
 async function readStdin(): Promise<string> {
 	if (process.stdin.isTTY) return '';
