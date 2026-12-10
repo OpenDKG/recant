@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft, v0.4.0 development.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 129 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft — v0.4.0 is published on npm as `@opendkg/recant`; `main` continues in development toward the next release.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 129 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -84,7 +84,17 @@ Verdicts:
 
 ## Quick start
 
-Requires Node.js 22 or later. The opt-in SQLite backend requires Node 24+ with `node:sqlite`; JSONL remains the default.
+Requires Node.js 22 or later. The SQLite backend requires Node 24+ with `node:sqlite` and is the default where available; JSONL is the fallback (`RECANT_BACKEND=local` forces JSONL).
+
+Install from npm:
+
+```bash
+npm install -g @opendkg/recant   # puts `recant` on your PATH
+# or, without installing:
+npx @opendkg/recant check <text-or-identifiers...>
+```
+
+From source (contributors):
 
 ```bash
 git clone https://github.com/OpenDKG/recant.git
@@ -254,7 +264,7 @@ src/
   check.ts            scan text, look up, format
   explain.ts          verdict trace and recant explain
   doctor.ts           local format and count checks
-  snapshot.ts         unsigned SHA-256 snapshot manifest
+  snapshot.ts         SHA-256 snapshot manifest with optional Ed25519 detached signatures
   sync.ts             cursors, ingest runs, quarantine, since-aware runSync
   workspace.ts        library-only DKG-Wiki adapter
   mcp.ts              stdio MCP server (read-only)
