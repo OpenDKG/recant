@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { checkSources, formatCheck } from './check.js';
 import { registerFromEnv, trustFromEnv, trustPathFromEnv } from './config.js';
@@ -26,10 +27,14 @@ import { runSync, optionalSyncStoreFromEnv, syncStoreFromEnv } from './sync.js';
 import { authorityOf, TrustStore } from './trust.js';
 import type { Alias, Notice } from './types.js';
 
+const require = createRequire(import.meta.url);
+const PACKAGE_VERSION = (require('../../package.json') as { version?: string }).version ?? '0.0.0';
+
 const HELP = `recant: check sources against a shared register of retractions and corrections
 
 Usage:
   recant check [--json] <text or identifiers...>   (or pipe text on stdin)
+  recant --version                                  (print version)
   recant explain <identifier> [--json]              (show how a verdict was reached)
   recant add --subject <id> --kind <kind> --date YYYY-MM-DD --evidence <url>
              --issuer <issuer-kind> [--issuer-id <id>] [--issuer-name <name>]
@@ -57,7 +62,7 @@ Tiers:    tier-0, tier-1, tier-2, tier-3
 Scopes:   global, doi:<prefix>, issn:<issn>
 Ratings:  false, misleading, mixed, true   (fact-check only)
 
-Backend is chosen with RECANT_BACKEND=local|sqlite|dkg. See README.md for DKG settings.`;
+Backend is chosen with RECANT_BACKEND=local|sqlite|dkg (default: sqlite where available, else local). See README.md for DKG settings.`;
 
 async function readStdin(): Promise<string> {
 	if (process.stdin.isTTY) return '';
@@ -131,6 +136,16 @@ async function runApiImport(source: string, options: ApiImportOptions): Promise<
 async function main(argv: string[]): Promise<number> {
 	const [command, ...rest] = argv;
 	if (!command || command === 'help' || command === '--help' || command === '-h') {
+		console.log(HELP);
+		return 0;
+	}
+
+	if (command === '--version' || command === '-v' || command === 'version') {
+		console.log(PACKAGE_VERSION);
+		return 0;
+	}
+
+	if (rest.includes('--help') || rest.includes('-h')) {
 		console.log(HELP);
 		return 0;
 	}

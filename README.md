@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft — current release is 0.4.1 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 129 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft — current release is 0.4.1 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 133 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -123,10 +123,13 @@ npm test                      # builds, then runs the test suite
 node dist/src/cli.js trust add importer:retraction-watch --tier tier-1 --scope global --name "Retraction Watch"
 node dist/src/cli.js import retraction-watch test/fixtures/retraction-watch-sample.csv
 
-# Record a notice by hand
+# Record a notice by hand (explicit issuer id; --issuer alone is only the kind,
+# and without --issuer-id a new local:<uuid> is generated in .recant/identity.json)
 node dist/src/cli.js add --subject https://example.com/viral-claim --kind fact-check \
   --rating false --date 2026-11-30 --evidence https://example.org/factcheck/123 \
-  --issuer fact-checker --issuer-name "Example Fact Check"
+  --issuer fact-checker --issuer-id issuer:example-fact-checker --issuer-name "Example Fact Check"
+# To make it authoritative, register that issuer id first (tier-1/global shown):
+# node dist/src/cli.js trust add issuer:example-fact-checker --tier tier-1 --scope global --name "Example Fact Check"
 
 # Check a draft answer (exit code 1 if anything is do-not-cite)
 echo "As shown in doi:10.5555/orig.0001 and https://example.com/viral-claim" \
@@ -159,7 +162,7 @@ recant trust list
 - `tier-1` inside scope is the only tier that produces `do-not-cite`.
 - `tier-2` is verified but still caution, `tier-3` is community, `tier-0` is advisory.
 - An unregistered issuer, or one outside its scope, is treated as unverified: caution with `outOfScope`.
-- Manual notices are recorded under `local:<uuid>` from `.recant/identity.json` (override with `RECANT_ISSUER_ID`). Without a registry entry they are advisory.
+- Manual notices are recorded under `local:<uuid>` from `.recant/identity.json` (override with `RECANT_ISSUER_ID`). Without a registry entry they are advisory. `--issuer` is only the issuer kind; pass `--issuer-id` to choose the id explicitly instead of generating `local:<uuid>`.
 - `--issn` lets a journal claim authority for a notice whose subject DOI belongs to that journal.
 
 ### v0.2 data layer
@@ -246,6 +249,8 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 | `RECANT_ISSUER_ID` | — | Override the identity file (CI, shared team identity) |
 | `PUBMED_API_KEY` | — | Optional PubMed E-utilities key (higher rate limit) |
 | `OPENALEX_API_KEY` | — | OpenAlex key for live alias enrichment |
+
+All `.recant/` defaults above are relative to the current working directory. `RECANT_TRUST` and `RECANT_IDENTITY` are independent of the store settings: setting `RECANT_STORE` or `RECANT_DB` alone does not relocate them — set both explicitly when you need an isolated store outside the working directory. Sync state follows `RECANT_DB` under the default sqlite backend (stored as tables in that database) and `RECANT_SYNC` under the `local` backend.
 
 Each notice becomes one Knowledge Asset named `recant-notice-<hash>`. It is written to Working Memory, sealed, then shared to Shared Working Memory. Lookups are SPARQL queries over Shared Working Memory. The RDF mapping uses schema.org and PROV-O plus a small provisional vocabulary. See [docs/design.md](docs/design.md).
 
