@@ -17,6 +17,20 @@
     "type": "git",
     "url": "git+https://github.com/OpenDKG/recant.git"
   },
+  "homepage": "https://github.com/OpenDKG/recant#readme",
+  "bugs": {
+    "url": "https://github.com/OpenDKG/recant/issues"
+  },
+  "keywords": [
+    "retraction",
+    "fact-check",
+    "correction",
+    "mcp",
+    "ai-agents",
+    "dkg",
+    "origintrail",
+    "knowledge-graph"
+  ],
   "type": "module",
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
