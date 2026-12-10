@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { identityPathFromEnv } from './config.js';
 import { isValidIssuerId } from './notice.js';
 
 /**
  * A local identity is the stable issuer id that manual notices are recorded
- * under. It lives in .recant/identity.json so that two `recant add` runs on the
+ * under. It lives in identity.json next to the configured store/db file
+ * (default `.recant/identity.json`) so that two `recant add` runs on the
  * same machine produce observations from the same issuer, while a different
  * machine or user remains a separate observation.
  *
@@ -23,7 +25,7 @@ export async function resolveIssuerId(
 		}
 		return override;
 	}
-	const path = options.path ?? env.RECANT_IDENTITY ?? '.recant/identity.json';
+	const path = options.path ?? identityPathFromEnv(env);
 	try {
 		const parsed = JSON.parse(await readFile(path, 'utf8')) as { issuerId?: unknown };
 		if (typeof parsed.issuerId === 'string' && isValidIssuerId(parsed.issuerId)) return parsed.issuerId;
