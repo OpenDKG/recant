@@ -9,3 +9,9 @@ data/
 coverage/
 .DS_Store
 Thumbs.db
+
+# Private keys anywhere (snapshot signing keys belong in .recant/keys)
+*.pem
+*.key
+id_rsa*
+id_ed25519*
