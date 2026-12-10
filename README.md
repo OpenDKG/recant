@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft — v0.4.0 is published on npm as `@opendkg/recant`; `main` continues in development toward the next release.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 129 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft — current release is 0.4.1 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 129 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -94,6 +94,22 @@ npm install -g @opendkg/recant   # puts `recant` on your PATH
 npx @opendkg/recant check <text-or-identifiers...>
 ```
 
+Record a retraction by hand with an explicit issuer id, then trust that issuer (tier-1 inside global scope is the only tier that produces `do-not-cite`):
+
+```bash
+recant add --subject 10.5555/orig.0001 --kind retraction --date 2024-01-10 \
+  --evidence https://doi.org/10.5555/orig.0001.notice \
+  --issuer publisher --issuer-id issuer:example --issuer-name "Example Publisher"
+# (add warns on stderr that the issuer is unverified until the next command trusts it)
+recant trust add issuer:example --tier tier-1 --scope global --name "Example Publisher"
+recant check 10.5555/orig.0001   # prints the verdict below and exits 1
+```
+
+```
+[DO NOT CITE] doi:10.5555/orig.0001
+    Retracted on 2024-01-10 per Example Publisher. Evidence: https://doi.org/10.5555/orig.0001.notice
+```
+
 From source (contributors):
 
 ```bash
@@ -120,10 +136,11 @@ echo "As shown in doi:10.5555/orig.0001 and https://example.com/viral-claim" \
 Output:
 
 ```
-[DO NOT CITE] doi:10.5555/orig.0001
-    Retracted on 2021-03-14 per Retraction Watch (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
 [CAUTION] url:https://example.com/viral-claim
     Rated "false" by an unverified source on 2026-11-30.
+    coverage: issuer authority is out of scope
+[DO NOT CITE] doi:10.5555/orig.0001
+    Retracted on 2021-03-14 per Retraction Watch (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
 ```
 
 The manual fact-check is unverified until its issuer id is in the trust registry. `recant add` says so on stderr and keeps stdout machine-readable.
