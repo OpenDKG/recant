@@ -3,7 +3,7 @@
 **A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
 
 > [!NOTE]
-> **Status: Idea / Working Draft — current release is 0.4.1 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 133 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: Idea / Working Draft — current release is 0.4.1 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 139 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -250,7 +250,7 @@ MCP output is template-only. The server never passes a notice's `reason` or its 
 | `PUBMED_API_KEY` | — | Optional PubMed E-utilities key (higher rate limit) |
 | `OPENALEX_API_KEY` | — | OpenAlex key for live alias enrichment |
 
-All `.recant/` defaults above are relative to the current working directory. `RECANT_TRUST` and `RECANT_IDENTITY` are independent of the store settings: setting `RECANT_STORE` or `RECANT_DB` alone does not relocate them — set both explicitly when you need an isolated store outside the working directory. Sync state follows `RECANT_DB` under the default sqlite backend (stored as tables in that database) and `RECANT_SYNC` under the `local` backend.
+Defaults follow the register file you configure: when `RECANT_STORE` or `RECANT_DB` is set explicitly and `RECANT_TRUST`/`RECANT_IDENTITY` are not, the trust registry and identity files default to the same directory as that store/db file (sync state under the `local` backend likewise defaults to `sync` next to it; under the default sqlite backend sync state lives as tables inside `RECANT_DB`). With no explicit store/db, everything stays in `.recant/` under the current working directory, as before. Explicit `RECANT_TRUST`/`RECANT_IDENTITY`/`RECANT_SYNC` always win.
 
 Each notice becomes one Knowledge Asset named `recant-notice-<hash>`. It is written to Working Memory, sealed, then shared to Shared Working Memory. Lookups are SPARQL queries over Shared Working Memory. The RDF mapping uses schema.org and PROV-O plus a small provisional vocabulary. See [docs/design.md](docs/design.md).
 
