@@ -35,7 +35,13 @@ export function createRecantModule(options: RecantWorkspaceOptions = {}): Recant
 	return {
 		descriptor: RECANT_WORKSPACE_MODULE,
 		async checkSources(request: CheckRequest): Promise<CheckResult> {
-			const trust = options.trust ?? (await trustFromEnv());
+			// options.store is a JSONL path: derive the default trust location
+			// next to it (an explicit RECANT_TRUST in the environment still wins).
+			const trust =
+				options.trust ??
+				(await trustFromEnv(
+					options.store ? { ...process.env, RECANT_BACKEND: 'local', RECANT_STORE: options.store } : undefined,
+				));
 			return runCheckSources(register, request, { trust });
 		},
 	};
