@@ -136,11 +136,11 @@ echo "As shown in doi:10.5555/orig.0001 and https://example.com/viral-claim" \
 Output:
 
 ```
+[DO NOT CITE] doi:10.5555/orig.0001
+    Retracted on 2021-03-14 per Retraction Watch (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
 [CAUTION] url:https://example.com/viral-claim
     Rated "false" by an unverified source on 2026-11-30.
     coverage: issuer authority is out of scope
-[DO NOT CITE] doi:10.5555/orig.0001
-    Retracted on 2021-03-14 per Retraction Watch (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
 ```
 
 The manual fact-check is unverified until its issuer id is in the trust registry. `recant add` says so on stderr and keeps stdout machine-readable.
