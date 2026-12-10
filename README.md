@@ -1,13 +1,23 @@
 # Recant
 
-**A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Optional OriginTrail DKG V10 backend.**
+**A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Local SQLite by default, with optional JSONL and OriginTrail DKG V10 backends.**
+
+```bash
+npm install -g @opendkg/recant
+```
+
+Or run without installing globally:
+
+```bash
+npx -y @opendkg/recant check 10.5555/orig.0001
+```
 
 > [!NOTE]
-> **Status: Idea / Working Draft — current release is 0.4.2 on npm as `@opendkg/recant`.** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The founders have not reviewed or adopted it. The core library, CLI, importers and MCP server work and are covered by 142 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: v0.4.2 on npm (`@opendkg/recant`).** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The core library, CLI, 5 scholarly importers, incremental sync, signed snapshots, SQLite backend and read-only MCP server are covered by 145 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
-> **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available. An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
+> **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available (Node 24+). An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
-> **Upgrading from 0.1.0:** notice ids changed. Delete `.recant/` and re-import your sources; old DKG Knowledge Assets without an issuer id are rejected.
+> **Upgrading from 0.1.0:** Notice ids changed to include the issuer id. Delete `.recant/` and re-import your sources; old DKG Knowledge Assets without an issuer id are rejected.
 
 ---
 
@@ -15,18 +25,18 @@
 
 Papers get retracted, news stories get corrected, and viral claims get debunked. The original keeps circulating anyway. People still cite retracted papers for years afterwards, and AI agents make this worse: they cite whatever they find or remember, and they have no quick way to ask "has this source been pulled?"
 
-The facts are public but scattered. Publishers post retraction notices, Retraction Watch tracks retractions, fact-checkers publish ratings, and newsrooms append corrections. No single place records what has happened to a source in a form that machines can query and that no single party controls.
+The facts are public but scattered. Publishers post retraction notices, Retraction Watch tracks retractions, biomedical indexes flag withdrawn works, and fact-checkers publish ratings. No single place records what has happened to a source in a form that machines can query and that no single party controls.
 
 ## The idea
 
 Recant is an **append-only register of notices** about sources. A notice is a dated, evidenced statement that something happened to a source: it was retracted, corrected, flagged, withdrawn, reinstated, or rated by a fact-checker.
 
-- **Keyed by the source.** DOIs, arXiv ids, PubMed ids and URLs are normalised to a single canonical IRI. `doi:10.1/X`, `https://dx.doi.org/10.1/x` and `10.1/x.` therefore all resolve to the same subject.
+- **Keyed by the source.** DOIs, arXiv ids, PubMed ids, publisher landing pages and URLs are normalised to canonical IRIs (`doi:10.1/X`, `https://dx.doi.org/10.1/x` and `10.1/x.` resolve to the same subject), with typed `same-work` alias expansion (`DOI ↔ PMID`).
 - **Evidence required.** Every notice must link to the official notice: the retraction DOI, the publisher's page, or the fact-check article. Recant records who said what, with a link to it. It does not decide what is true.
-- **Append-only.** Nothing is edited or deleted. A reinstatement is recorded as a new notice that changes the verdict. The full history stays visible.
+- **Append-only.** Nothing is edited or deleted. A reinstatement is recorded as a new notice that changes the verdict. The full history stays visible and auditable via `recant explain`.
 - **Observations, not collisions.** A notice id includes the issuer id, so two issuers recording the same retraction are two observations instead of a fight over one row. Observations that share the notice's own DOI (or, without one, its date) form one event, and corroboration counts independent source families.
-- **Scoped trust, not claimed titles.** Authority comes from a local trust registry keyed by issuer id and scoped to a DOI prefix, an ISSN or global. A tier-1 issuer inside its scope can produce `do-not-cite`. An unregistered or out-of-scope issuer is unverified and capped at `caution`.
-- **Built for agents.** An MCP server exposes one read-only tool, `check_sources`. An agent passes in its draft answer and gets back a verdict for every source in it.
+- **Scoped trust, not claimed titles.** Authority comes from a local trust registry keyed by issuer id and scoped to a DOI prefix, an ISSN or `global`. Only a registered `tier-1` issuer inside its scope can produce `do-not-cite`. Unregistered or out-of-scope issuers are capped at `caution`.
+- **Built for agents.** A read-only stdio MCP server exposes `check_sources` with template-only output (no raw notice free text or untrusted issuer names leak into an agent's context).
 
 ### Why the DKG
 
@@ -34,42 +44,45 @@ The register is only useful if many independent parties (publishers, fact-checke
 
 ### Honest limits
 
-- **Cold start is the real risk.** Nobody has to publish to Recant. v0.1.1 seeds the register from the [Retraction Watch database](https://gitlab.com/crossref/retraction-watch-data), which Crossref makes openly available. That covers scholarly retractions only. News corrections and fact-checks still need someone to bring them in. Check the dataset's current terms before bulk republishing it.
+- **Cold start and scope.** Recant ships with 5 scholarly importers (Retraction Watch CSV, PubMed, Europe PMC, Crossref and OpenAlex). Scholarly retractions are covered today; news corrections and fact-checks still require manual or third-party ingestion. Check each upstream dataset's current terms before bulk republishing it.
 - **"No notices" does not mean "verified".** The register only knows about problems that someone has recorded. The verdict for an unknown source is `not-in-register`, never `ok`.
-- **Not yet immutable.** v0.1.1 shares notices to DKG **Shared Working Memory**, which is replicated across peers but has a limited lifetime. Publishing to **Verifiable Memory** (the on-chain, permanent layer) is the first roadmap item.
-- **Who may write.** Any node in the Context Graph can record a notice. v0.1.1 has no key registry, so a remote writer can still claim any issuer id; the local trust registry decides what this installation treats as authoritative. Signed issuer attestations and a curator allowlist are on the roadmap.
+- **DKG persistence.** The optional DKG backend currently shares notices to DKG **Shared Working Memory** (replicated across peers, limited lifetime) and has only been tested against a mock node. Publishing to on-chain **Verifiable Memory** is deferred to `v0.3+`.
+- **Who may write.** Any node in a DKG Context Graph can record a notice; the local trust registry decides what your installation treats as authoritative. For offline distribution, `recant snapshot` produces SHA-256 manifests with optional Ed25519 detached signatures.
 
 ## How it fits with other OpenDKG work
 
-[Source-Watch](https://github.com/OpenDKG/Source-Watch) watches the pages you cite and tells you when their wording drifts or they disappear. Recant answers a different question: **has the source been formally retracted, corrected or debunked?** The two are complementary, and Source-Watch could call Recant's `check_sources` while it scans.
+- **[Source-Watch](https://github.com/OpenDKG/Source-Watch)** watches the pages you cite and tells you when their wording drifts or they disappear. Recant answers a different question: **has the source been formally retracted, corrected or debunked?**
+- **DKG-Wiki (`createRecantModule`)**: Recant exports a library-only, read-only adapter so a Workspace MCP hub can call `checkSources` in-process without running a second daemon.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph Writers
-    RW["Retraction Watch CSV<br/>(importer)"]
-    P["Publisher / journal / fact-checker<br/>(recant add)"]
-    C["Community curator<br/>(recant add, low weight)"]
+    IMP["Scholarly importers<br/>(Retraction Watch · PubMed · Europe PMC · Crossref · OpenAlex)"]
+    CLI["Manual notices<br/>(recant add)"]
   end
   subgraph Recant
-    N["Notice<br/>validate · canonical IRI · hash id"]
+    N["Notice & Aliases<br/>validate · canonical IRI · event key"]
     REG{{"Register<br/>append-only"}}
-    V["Verdict engine<br/>replay notices oldest first"]
+    TR["Local Trust Registry<br/>tier + DOI/ISSN/global scope"]
+    V["Verdict engine<br/>chronological replay · tier precedence"]
   end
   subgraph Backends
-    L[("Local JSONL file")]
-    D[("OriginTrail DKG V10<br/>Context Graph")]
+    S[("SQLite (default, Node 24+)")]
+    L[("Local JSONL fallback")]
+    D[("OriginTrail DKG V10<br/>Context Graph (optional)")]
   end
-  A["AI agent<br/>(MCP: check_sources)"]
-  RW --> N
-  P --> N
-  C --> N
+  A["AI agent<br/>(MCP: check_sources, template-only)"]
+  IMP --> N
+  CLI --> N
   N --> REG
+  REG --> S
   REG --> L
   REG --> D
-  A -->|"draft answer"| V
-  V -->|"lookup by IRI"| REG
+  TR --> V
+  A -->|"draft answer / IDs"| V
+  V -->|"lookup + alias expansion"| REG
   V -->|"do-not-cite / caution / ..."| A
 ```
 
@@ -77,80 +90,78 @@ Verdicts:
 
 | Verdict | Meaning |
 | --- | --- |
-| `do-not-cite` | Retracted or withdrawn, per a registered tier-1 issuer inside its scope. |
+| `do-not-cite` | Retracted or withdrawn, per a registered `tier-1` issuer inside its scope. |
 | `caution` | Expression of concern, correction, a fact-check rated false or misleading, a retraction from an unregistered or out-of-scope issuer, or a dispute between equal-weight sources. If a corrected version is known, `citeInstead` points to it. |
 | `no-active-notice` | There were notices, but none is in effect now (for example the source was reinstated, or a later fact-check rated it true). |
 | `not-in-register` | Nothing recorded. This is not a clean bill of health. |
 
 ## Quick start
 
-Requires Node.js 22 or later. The SQLite backend requires Node 24+ with `node:sqlite` and is the default where available; JSONL is the fallback (`RECANT_BACKEND=local` forces JSONL).
+Requires **Node.js 22+** (SQLite is the default backend on **Node 24+** where `node:sqlite` is available; JSONL is the fallback and can be forced with `RECANT_BACKEND=local`).
 
-Install from npm:
-
-```bash
-npm install -g @opendkg/recant   # puts `recant` on your PATH
-# or, without installing:
-npx @opendkg/recant check <text-or-identifiers...>
-```
-
-Record a retraction by hand with an explicit issuer id, then trust that issuer (tier-1 inside global scope is the only tier that produces `do-not-cite`):
+### 1. Install and run a check
 
 ```bash
+npm install -g @opendkg/recant
+
+# Record a retraction and register its issuer as trusted (tier-1 inside scope -> do-not-cite)
 recant add --subject 10.5555/orig.0001 --kind retraction --date 2024-01-10 \
   --evidence https://doi.org/10.5555/orig.0001.notice \
   --issuer publisher --issuer-id issuer:example --issuer-name "Example Publisher"
-# (add warns on stderr that the issuer is unverified until the next command trusts it)
 recant trust add issuer:example --tier tier-1 --scope global --name "Example Publisher"
-recant check 10.5555/orig.0001   # prints the verdict below and exits 1
-```
 
-```
-[DO NOT CITE] doi:10.5555/orig.0001
-    Retracted on 2024-01-10 per Example Publisher. Evidence: https://doi.org/10.5555/orig.0001.notice
-```
-
-From source (contributors):
-
-```bash
-git clone https://github.com/OpenDKG/recant.git
-cd recant
-npm install
-npm test                      # builds, then runs the test suite
-
-# Seed a local register from the sample (or the full Retraction Watch CSV)
-# Trust the importer first, or its notices stay unverified (caution).
-node dist/src/cli.js trust add importer:retraction-watch --tier tier-1 --scope global --name "Retraction Watch"
-node dist/src/cli.js import retraction-watch test/fixtures/retraction-watch-sample.csv
-
-# Record a notice by hand (explicit issuer id; --issuer alone is only the kind,
-# and without --issuer-id a new local:<uuid> is generated next to the store (default .recant/identity.json))
-node dist/src/cli.js add --subject https://example.com/viral-claim --kind fact-check \
-  --rating false --date 2026-11-30 --evidence https://example.org/factcheck/123 \
-  --issuer fact-checker --issuer-id issuer:example-fact-checker --issuer-name "Example Fact Check"
-# To make it authoritative, register that issuer id first (tier-1/global shown):
-# node dist/src/cli.js trust add issuer:example-fact-checker --tier tier-1 --scope global --name "Example Fact Check"
-
-# Check a draft answer (exit code 1 if anything is do-not-cite)
-echo "As shown in doi:10.5555/orig.0001 and https://example.com/viral-claim" \
-  | node dist/src/cli.js check
+# Check a DOI or pipe a draft answer on stdin (exits 1 if any source is do-not-cite)
+recant check 10.5555/orig.0001
 ```
 
 Output:
 
 ```
 [DO NOT CITE] doi:10.5555/orig.0001
-    Retracted on 2021-03-14 per Retraction Watch (Duplication of Image; Fabrication of Data). Evidence: https://doi.org/10.5555/retract.0001
-[CAUTION] url:https://example.com/viral-claim
-    Rated "false" by an unverified source on 2026-11-30.
-    coverage: issuer authority is out of scope
+    Retracted on 2024-01-10 per Example Publisher. Evidence: https://doi.org/10.5555/orig.0001.notice
 ```
 
-The manual fact-check is unverified until its issuer id is in the trust registry. `recant add` says so on stderr and keeps stdout machine-readable.
+### 2. Import scholarly sources and sync incrementally
 
-### Trust and manual notices
+Trust an importer before checking if you want its retractions to produce `do-not-cite` (otherwise they stay unverified `caution`):
 
-Authority is local and explicit. Register an issuer id with a tier and one or more scopes:
+```bash
+recant trust add importer:retraction-watch --tier tier-1 --scope global --name "Retraction Watch"
+recant trust add importer:pubmed --tier tier-1 --scope global --name "PubMed"
+recant trust add importer:crossref --tier tier-1 --scope global --name "Crossref"
+
+# Import from Retraction Watch CSV or live scholarly APIs (add --fixture <file> for offline fixtures)
+recant import retraction-watch retraction_watch.csv
+recant import pubmed --limit 100
+recant import europepmc --limit 100
+recant import crossref --limit 100
+recant import openalex --limit 100
+
+# Incremental sync with persisted cursors, run logs and quarantine tracking
+recant sync pubmed --since 2026-12-01
+recant sync retraction-watch --file retraction_watch.csv
+recant sync status
+
+# Explain how a verdict was reached (including cleared notices, aliases and scope checks)
+recant explain 10.5555/orig.0001
+
+# Validate local store format, trust registry, identity and counts
+recant doctor
+```
+
+### 3. Signed offline snapshots (JSONL backend)
+
+Snapshots produce SHA-256 manifests over the local JSONL store and alias files, with optional Ed25519 detached signatures:
+
+```bash
+recant snapshot keygen --out .recant/keys
+RECANT_BACKEND=local recant snapshot --out snapshots/ --sign-key .recant/keys/snapshot-private.pem
+recant snapshot verify snapshots/manifest.json --public-key .recant/keys/snapshot-public.pem
+```
+
+### 4. Trust and manual notices
+
+Authority is local and explicit:
 
 ```bash
 recant trust add importer:retraction-watch --tier tier-1 --scope global --name "Retraction Watch"
@@ -160,101 +171,61 @@ recant trust list
 ```
 
 - `tier-1` inside scope is the only tier that produces `do-not-cite`.
-- `tier-2` is verified but still caution, `tier-3` is community, `tier-0` is advisory.
-- An unregistered issuer, or one outside its scope, is treated as unverified: caution with `outOfScope`.
-- Manual notices are recorded under `local:<uuid>` from the identity file next to the configured store (default `.recant/identity.json`; override with `RECANT_ISSUER_ID`). Without a registry entry they are advisory. `--issuer` is only the issuer kind; pass `--issuer-id` to choose the id explicitly instead of generating `local:<uuid>`.
+- `tier-2` is verified (`caution`), `tier-3` is community, `tier-0` is advisory.
+- An unregistered issuer, or one outside its scope, is treated as unverified (`caution` with `outOfScope`).
+- Without `--issuer-id`, `recant add` uses a generated `local:<uuid>` from the identity file next to the configured store (default `.recant/identity.json`; override with `RECANT_ISSUER_ID`).
 - `--issn` lets a journal claim authority for a notice whose subject DOI belongs to that journal.
 
-### v0.2 data layer
+### 5. Use it from an AI agent (MCP)
 
-The night-shift branch adds the local v0.2 capabilities:
-
-```bash
-# SQLite is the default where node:sqlite is available
-node dist/src/cli.js doctor
-
-# Copy an existing JSONL store into the default SQLite backend
-node dist/src/cli.js import local .recant/notices.jsonl
-
-# Scholarly importers: live, or from a saved fixture for offline tests
-node dist/src/cli.js import pubmed --fixture pubmed.xml
-node dist/src/cli.js import europepmc --fixture europepmc.json
-node dist/src/cli.js import crossref --fixture crossref.json
-node dist/src/cli.js import openalex --fixture openalex.json
-
-# Explain a verdict, including cleared notices and scope decisions
-node dist/src/cli.js explain 10.5555/orig.0001
-
-# Incremental sync: cursor, run log and quarantine
-node dist/src/cli.js sync pubmed --since 2026-12-01
-node dist/src/cli.js sync retraction-watch --file retraction_watch.csv
-node dist/src/cli.js sync status
-
-# Signed snapshot: Ed25519 key pair, detached signature, verify with pinned key
-node dist/src/cli.js snapshot keygen --out .recant/keys
-node dist/src/cli.js snapshot --out snapshots/ --sign-key .recant/keys/snapshot-private.pem
-node dist/src/cli.js snapshot verify snapshots/manifest.json --public-key .recant/keys/snapshot-public.pem
-```
-
-Every verdict now carries `coverage` (sources, per-source `sourceSync` with
-last sync and cursor, lastSyncedAt, entityType, venueInCoverage, outOfScope),
-and every retraction carries an explain trace.
-The gold-set harness lives in `test/eval/`; the local 1,050-case run is
-documented in [docs/evaluation.md](docs/evaluation.md) with 100% precision and
-recall. Scale and live-source numbers are in
-[docs/performance.md](docs/performance.md). `createRecantModule` is the
-library-only DKG-Wiki adapter: no second server, no write tool.
-
-Incremental sync stores one cursor per source, an append-only run log and the
-quarantine reason list. `--limit` does not advance the cursor; `--dry-run`
-writes nothing; Retraction Watch uses the file's mtime+size as its cursor.
-
-Snapshots are SHA-256 manifests. `--sign-key` adds an Ed25519 detached signature
-over the exact manifest bytes; `snapshot verify` accepts the embedded key or a
-pinned `--public-key`. Pin the public key out-of-band for authenticity.
-Evidence-kit remains a DKG Knowledge Asset verifier, not a manifest signer.
-
-### Use it from an AI agent (MCP)
+Drop this into your MCP client config (see also [examples/mcp-config.json](examples/mcp-config.json)):
 
 ```json
 {
   "mcpServers": {
     "recant": {
-      "command": "node",
-      "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
-      "env": { "RECANT_DB": "/path/to/notices.sqlite", "RECANT_TRUST": "/path/to/trust.json" }
+      "command": "npx",
+      "args": ["-y", "@opendkg/recant", "mcp"],
+      "env": {
+        "RECANT_DB": "/path/to/.recant/notices.sqlite"
+      }
     }
   }
 }
 ```
 
-Trust defaults to `trust.json` next to `RECANT_DB` when `RECANT_TRUST` is not set (see the env table below); the example pins it explicitly.
+When `RECANT_TRUST` is not set, trust defaults to `trust.json` next to `RECANT_DB` (or `RECANT_STORE`), and the MCP server reloads trust on each call so newly trusted issuers take effect immediately.
 
-The server offers one read-only tool, `check_sources`, which takes `text` (a draft or reference list) or `identifiers`. Agents cannot write notices through MCP in v0.1. That's deliberate: an agent that could both write and read the register could mark sources it dislikes as retracted.
+- **Read-only by design:** the server exposes only `check_sources` (`text` or `identifiers`). Agents cannot write notices through MCP.
+- **Prompt-injection firewall:** MCP output is strictly template-only. Raw notice `reason` text and untrusted payload `issuer.name` strings are never returned to the model; evidence URLs must be public `https://` links, and tier-1/tier-2 display names come from the local trust registry.
 
-MCP output is template-only. The server never passes a notice's `reason` or its payload `issuer.name` into an agent's context; evidence links must be https, and a tier-1/tier-2 display name comes from the trust registry, not the notice.
+## Evaluation and performance
 
-### Use the DKG backend
+Every verdict carries `coverage` metadata (`sources`, per-source `sourceSync`, `lastSyncedAt`, `entityType`, `venueInCoverage`, `outOfScope`) and an explain trace.
+- Gold-set evaluation (1,050 cases): [docs/evaluation.md](docs/evaluation.md)
+- SQLite scale and live-source benchmarks: [docs/performance.md](docs/performance.md)
+
+## Configuration and DKG backend
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RECANT_BACKEND` | `sqlite` when `node:sqlite` is available, else `local` | `local`, `sqlite` or `dkg` |
+| `RECANT_BACKEND` | `sqlite` when `node:sqlite` is available, else `local` | `sqlite`, `local` or `dkg` |
+| `RECANT_DB` | `.recant/notices.sqlite` | SQLite register file (default backend on Node 24+) |
 | `RECANT_STORE` | `.recant/notices.jsonl` | Local JSONL register file (`RECANT_BACKEND=local`) |
-| `RECANT_DB` | `.recant/notices.sqlite` | SQLite register file (default backend when available) |
+| `RECANT_TRUST` | `trust.json` next to explicit `RECANT_DB`/`RECANT_STORE`, else `.recant/trust.json` | Local trust registry |
+| `RECANT_IDENTITY` | `identity.json` next to explicit `RECANT_DB`/`RECANT_STORE`, else `.recant/identity.json` | Local issuer id for manual notices |
+| `RECANT_ISSUER_ID` | — | Override the identity file (CI, shared team identity) |
+| `RECANT_SYNC` | `sync` next to explicit store/db, else `.recant/sync` | Sync cursor/runs/quarantine base path (`local` backend) |
+| `PUBMED_API_KEY` | — | Optional PubMed E-utilities key (higher rate limit) |
+| `OPENALEX_API_KEY` | — | OpenAlex key for live alias enrichment |
 | `DKG_URL` | `http://127.0.0.1:9200` | DKG V10 node |
 | `DKG_TOKEN` | — | Agent-scoped bearer token (never the node-admin token) |
 | `DKG_CONTEXT_GRAPH` | — | Context Graph that holds the register (required for `dkg`) |
 | `DKG_AGENT_ADDRESS` | — | Optional agent address |
-| `RECANT_TRUST` | `trust.json` next to an explicit `RECANT_STORE`/`RECANT_DB`, else `.recant/trust.json` | Local trust registry |
-| `RECANT_SYNC` | `sync` next to an explicit store/db, else `.recant/sync` (local backend) | Sync cursor/runs/quarantine base path (local backend) |
-| `RECANT_IDENTITY` | `identity.json` next to an explicit store/db, else `.recant/identity.json` | Local issuer id for manual notices |
-| `RECANT_ISSUER_ID` | — | Override the identity file (CI, shared team identity) |
-| `PUBMED_API_KEY` | — | Optional PubMed E-utilities key (higher rate limit) |
-| `OPENALEX_API_KEY` | — | OpenAlex key for live alias enrichment |
 
-Defaults follow the register file you configure: when `RECANT_STORE` or `RECANT_DB` is set explicitly and `RECANT_TRUST`/`RECANT_IDENTITY` are not, the trust registry and identity files default to the same directory as that store/db file (sync state under the `local` backend likewise defaults to `sync` next to it; under the default sqlite backend sync state lives as tables inside `RECANT_DB`). With no explicit store/db, everything stays in `.recant/` under the current working directory, as before. Explicit `RECANT_TRUST`/`RECANT_IDENTITY`/`RECANT_SYNC` always win.
+Defaults follow the register file you configure: setting `RECANT_DB` or `RECANT_STORE` automatically places `trust.json`, `identity.json` (and `sync` for `local`) in the same directory unless overridden. Under `sqlite`, sync tables live inside `RECANT_DB`.
 
-Each notice becomes one Knowledge Asset named `recant-notice-<hash>`. It is written to Working Memory, sealed, then shared to Shared Working Memory. Lookups are SPARQL queries over Shared Working Memory. The RDF mapping uses schema.org and PROV-O plus a small provisional vocabulary. See [docs/design.md](docs/design.md).
+With `RECANT_BACKEND=dkg`, each notice becomes one Knowledge Asset (`recant-notice-<hash>`), written to Working Memory, sealed, and shared to Shared Working Memory; lookups run injection-safe SPARQL queries. See [docs/design.md](docs/design.md).
 
 ## Library
 
@@ -267,9 +238,21 @@ const result = await checkSources(register, { text: draftAnswer }, { trust });
 for (const r of result.results) console.log(r.verdict, r.input.value, r.summary);
 ```
 
-`computeVerdict` takes the same `trust` input. With no registry every issuer is unverified, which is the safe default.
+`computeVerdict` takes the same `trust` input (with no registry, every issuer is unverified by default). `createRecantModule({ register, trust })` provides the read-only, in-process DKG-Wiki adapter.
 
-`createRecantModule({ register, trust })` is the library-only DKG-Wiki adapter. It exposes a read-only descriptor and `checkSources`, and deliberately no record/serve surface.
+## From source (contributors)
+
+```bash
+git clone https://github.com/OpenDKG/recant.git
+cd recant
+npm install
+npm test
+
+# Try against the bundled Retraction Watch sample fixture:
+node dist/src/cli.js trust add importer:retraction-watch --tier tier-1 --scope global --name "Retraction Watch"
+node dist/src/cli.js import retraction-watch test/fixtures/retraction-watch-sample.csv
+echo "As shown in doi:10.5555/orig.0001" | node dist/src/cli.js check
+```
 
 ## Project layout
 
@@ -280,6 +263,7 @@ src/
   notice.ts           validation, issuer ids, notice ids and event keys
   trust.ts            local trust registry, tiers and scopes
   identity.ts         local issuer identity for manual notices
+  config.ts           env-driven backend and state-directory resolution
   verdict.ts          chronological verdict engine with tier precedence
   rdf.ts              notice <-> RDF quads, injection-safe SPARQL
   dkg.ts              minimal DKG V10 HTTP client
@@ -291,20 +275,25 @@ src/
   snapshot.ts         SHA-256 snapshot manifest with optional Ed25519 detached signatures
   sync.ts             cursors, ingest runs, quarantine, since-aware runSync
   workspace.ts        library-only DKG-Wiki adapter
-  mcp.ts              stdio MCP server (read-only)
+  mcp.ts              stdio MCP server (read-only, template-only)
   cli.ts              recant CLI
   importers/          CSV, Retraction Watch, PubMed, Europe PMC, Crossref, OpenAlex
+examples/
+  mcp-config.json     ready-to-use MCP client configuration
 test/
   eval/               gold-set harness and synthetic cases
+  bench/              SQLite scale benchmarks
 docs/
   brief.md            OpenDKG project brief
   design.md           data model, RDF mapping, trust model
+  evaluation.md       1,050-case gold-set results
+  performance.md      scale and live-source timings
   roadmap.md          what's next
 ```
 
 ## Origins and credits
 
-Recant was created by [hottogo](https://github.com/hottogo) (OpenDKG community), who wrote the original brief, design and v0.1.0 prototype. The v0.1.1 trust and correctness work was implemented by [a-51-50](https://github.com/a-51-50).
+Recant was created by [hottogo](https://github.com/hottogo) (OpenDKG community), who wrote the original brief, design and v0.1.0 prototype. Trust hardening, SQLite, scholarly importers, sync, snapshots and releases `v0.1.1–v0.4.2` were implemented by [a-51-50](https://github.com/a-51-50).
 
 ## Contributing
 

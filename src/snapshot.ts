@@ -2,6 +2,7 @@ import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sig
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
+import { defaultBackend } from './config.js';
 import { LocalRegister } from './register.js';
 
 /**
@@ -96,7 +97,10 @@ async function fileInfo(path: string): Promise<SnapshotFile | undefined> {
 export async function createSnapshot(
 	options: SnapshotOptions,
 ): Promise<{ manifestPath: string; manifest: SnapshotManifest; signaturePath?: string }> {
-	const backend = (options.backend ?? process.env.RECANT_BACKEND ?? 'local').toLowerCase();
+	const backend = (
+		options.backend ??
+		(options.store ? 'local' : process.env.RECANT_BACKEND?.trim() || defaultBackend())
+	).toLowerCase();
 	if (backend !== 'local') {
 		throw new Error('snapshot currently supports the local JSONL backend only; export or re-import into JSONL');
 	}
