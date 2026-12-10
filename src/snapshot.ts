@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { LocalRegister } from './register.js';
 
 /**
@@ -77,11 +77,13 @@ function publicKeyId(publicKey: KeyObject): string {
 	return sha256Hex(der);
 }
 
+// Record only the basename in the manifest: an absolute store path would
+// leak the local filesystem layout into a signed, shareable artifact.
 async function fileInfo(path: string): Promise<SnapshotFile | undefined> {
 	try {
 		const data = await readFile(path);
 		return {
-			path,
+			path: basename(path),
 			sha256: sha256Hex(data),
 			bytes: data.length,
 		};

@@ -147,6 +147,27 @@ test('CLI snapshot keygen, sign and verify round-trips', async () => {
 	}
 });
 
+test('snapshot manifest records only basenames for store files', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-snapshot-'));
+	try {
+		const store = join(dir, 'notices.jsonl');
+		const register = new LocalRegister(store);
+		await register.record(notice);
+		const { manifest, manifestPath } = await createSnapshot({
+			outDir: join(dir, 'out'),
+			store,
+			backend: 'local',
+			now: new Date('2024-06-01T12:00:00.000Z'),
+		});
+		// The store was passed as an absolute path; only the basename may be
+		// recorded, so a signed manifest does not leak the local layout.
+		assert.equal(manifest.files.notices?.path, 'notices.jsonl');
+		assert.ok(manifestPath.endsWith('manifest.json'));
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test('a missing store produces an empty manifest instead of failing', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-snapshot-'));
 	try {
