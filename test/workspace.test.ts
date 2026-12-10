@@ -48,6 +48,8 @@ test('the Workspace adapter is read-only and exposes only checkSources', async (
 
 test('the Workspace adapter derives trust next to options.store', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'recant-workspace-'));
+	const savedTrust = process.env.RECANT_TRUST;
+	delete process.env.RECANT_TRUST;
 	try {
 		const store = join(dir, 'custom', 'notices.jsonl');
 		await new TrustStore(join(dir, 'custom', 'trust.json')).add({
@@ -62,6 +64,8 @@ test('the Workspace adapter derives trust next to options.store', async () => {
 		const result = await module.checkSources({ identifiers: ['10.5555/workspace.1'] });
 		assert.equal(result.results[0]!.verdict, 'do-not-cite');
 	} finally {
+		if (savedTrust === undefined) delete process.env.RECANT_TRUST;
+		else process.env.RECANT_TRUST = savedTrust;
 		await rm(dir, { recursive: true, force: true });
 	}
 });
