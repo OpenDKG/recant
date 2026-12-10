@@ -9,7 +9,7 @@ import { importOpenAlex } from './importers/openalex.js';
 import { importPubmed } from './importers/pubmed.js';
 import { importRetractionWatchStream } from './importers/retraction-watch.js';
 import { recordAll, type Register } from './register.js';
-import { stateDirFromEnv } from './config.js';
+import { defaultBackend, stateDirFromEnv } from './config.js';
 import { loadSqliteModule } from './sqlite.js';
 import type { Alias, Notice } from './types.js';
 
@@ -412,7 +412,7 @@ export class SqliteSyncStore implements SyncStore {
 }
 
 export function syncStoreFromEnv(env: NodeJS.ProcessEnv = process.env): SyncStore {
-	const backend = (env.RECANT_BACKEND ?? 'local').toLowerCase();
+	const backend = env.RECANT_BACKEND?.trim().toLowerCase() || defaultBackend();
 	if (backend === 'sqlite') return SqliteSyncStore.openSync(env.RECANT_DB ?? '.recant/notices.sqlite');
 	if (backend === 'local') return new LocalSyncStore(env.RECANT_SYNC ?? join(stateDirFromEnv(env), 'sync'));
 	throw new Error('incremental sync needs RECANT_BACKEND=local or sqlite; DKG sync state is not implemented yet');

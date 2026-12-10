@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -107,4 +107,38 @@ test('the SQLite sync store round-trips cursors, runs and quarantine', { skip: !
 test('syncStoreFromEnv follows the backend and rejects DKG', async () => {
 	assert.ok(syncStoreFromEnv({ RECANT_BACKEND: 'local' }) instanceof LocalSyncStore);
 	assert.throws(() => syncStoreFromEnv({ RECANT_BACKEND: 'dkg' }), /local or sqlite/);
+});
+
+test('syncStoreFromEnv without a backend follows the sqlite register default', { skip: !sqliteAvailable }, async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-sync-env-'));
+	try {
+		const store = syncStoreFromEnv({ RECANT_DB: join(dir, 'notices.sqlite') });
+		assert.ok(store instanceof SqliteSyncStore);
+		store.close();
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('local sync state derives next to an explicit RECANT_STORE', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-sync-env-'));
+	try {
+		const store = syncStoreFromEnv({
+			RECANT_BACKEND: 'local',
+			RECANT_STORE: join(dir, 'sub', 'notices.jsonl'),
+		});
+		assert.ok(store instanceof LocalSyncStore);
+		await store.saveCursor({
+			source: 'crossref',
+			cursor: '2024-02-01',
+			updatedAt: '2024-02-02T00:00:00.000Z',
+			lastRunId: 'sync:1',
+		});
+		const written = JSON.parse(await readFile(join(dir, 'sub', 'sync.json'), 'utf8')) as {
+			recantSyncVersion?: unknown;
+		};
+		assert.equal(written.recantSyncVersion, 1);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });
