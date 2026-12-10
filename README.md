@@ -228,7 +228,7 @@ Evidence-kit remains a DKG Knowledge Asset verifier, not a manifest signer.
 }
 ```
 
-Trust defaults to `trust.json` next to `RECANT_DB` when `RECANT_TRUST` is not set (see the env table below) — pin it explicitly when the trust registry lives elsewhere, as in this example.
+Trust defaults to `trust.json` next to `RECANT_DB` when `RECANT_TRUST` is not set (see the env table below); the example pins it explicitly.
 
 The server offers one read-only tool, `check_sources`, which takes `text` (a draft or reference list) or `identifiers`. Agents cannot write notices through MCP in v0.1. That's deliberate: an agent that could both write and read the register could mark sources it dislikes as retracted.
 
