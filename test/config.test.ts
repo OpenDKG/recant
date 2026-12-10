@@ -5,9 +5,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
 	defaultBackend,
+	identityPathFromEnv,
 	jsonlStoreShadowError,
 	registerFromEnv,
 	sqliteBackendAvailable,
+	stateDirFromEnv,
+	trustPathFromEnv,
 } from '../src/config.js';
 import { LocalRegister } from '../src/register.js';
 import { SqliteRegister } from '../src/sqlite.js';
@@ -52,4 +55,47 @@ test('the new default refuses to shadow an existing JSONL store', { skip: !sqlit
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test('trust and identity defaults follow an explicit local store', () => {
+	const env = { RECANT_BACKEND: 'local', RECANT_STORE: join('data', 'notices.jsonl') };
+	assert.equal(trustPathFromEnv(env), join('data', 'trust.json'));
+	assert.equal(identityPathFromEnv(env), join('data', 'identity.json'));
+});
+
+test('trust and identity defaults follow an explicit sqlite db', () => {
+	const env = { RECANT_BACKEND: 'sqlite', RECANT_DB: join('state', 'notices.sqlite') };
+	assert.equal(trustPathFromEnv(env), join('state', 'trust.json'));
+	assert.equal(identityPathFromEnv(env), join('state', 'identity.json'));
+});
+
+test('state defaults stay in .recant when no store path is explicit', () => {
+	assert.equal(stateDirFromEnv({}), '.recant');
+	assert.equal(trustPathFromEnv({}), join('.recant', 'trust.json'));
+	assert.equal(identityPathFromEnv({}), join('.recant', 'identity.json'));
+});
+
+test('explicit RECANT_TRUST and RECANT_IDENTITY always win over derivation', () => {
+	const env = {
+		RECANT_BACKEND: 'local',
+		RECANT_STORE: join('data', 'notices.jsonl'),
+		RECANT_TRUST: join('elsewhere', 'my-trust.json'),
+		RECANT_IDENTITY: join('elsewhere', 'my-identity.json'),
+	};
+	assert.equal(trustPathFromEnv(env), join('elsewhere', 'my-trust.json'));
+	assert.equal(identityPathFromEnv(env), join('elsewhere', 'my-identity.json'));
+});
+
+test('the local backend derives state from RECANT_STORE even when RECANT_DB is also set', () => {
+	const env = {
+		RECANT_BACKEND: 'local',
+		RECANT_STORE: join('a', 'notices.jsonl'),
+		RECANT_DB: join('b', 'notices.sqlite'),
+	};
+	assert.equal(stateDirFromEnv(env), 'a');
+	assert.equal(trustPathFromEnv(env), join('a', 'trust.json'));
+});
+
+test('a bare store filename derives state in the current directory', () => {
+	assert.equal(trustPathFromEnv({ RECANT_BACKEND: 'local', RECANT_STORE: 'notices.jsonl' }), 'trust.json');
 });

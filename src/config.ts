@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DkgClient } from './dkg.js';
 import { DkgRegister, LocalRegister, type Register } from './register.js';
 import { loadSqliteModule, SqliteRegister } from './sqlite.js';
@@ -15,8 +16,10 @@ import { TrustStore, type TrustRegistry } from './trust.js';
  *   DKG_TOKEN             agent-scoped bearer token (never the node-admin token)
  *   DKG_CONTEXT_GRAPH     Context Graph id that holds the register
  *   DKG_AGENT_ADDRESS     optional agent address
- *   RECANT_TRUST          path of the local trust registry (default .recant/trust.json)
- *   RECANT_SYNC           sync state base path (default .recant/sync)
+ *   RECANT_TRUST          path of the local trust registry (default: trust.json next to an
+ *                         explicitly configured RECANT_STORE/RECANT_DB, else .recant/trust.json)
+ *   RECANT_SYNC           sync state base path for the local backend (default: sync/ next to
+ *                         an explicitly configured RECANT_STORE/RECANT_DB, else .recant/sync)
  */
 
 /** SQLite is the default where node:sqlite exists; Node 22 builds without it fall back to JSONL. */
@@ -74,8 +77,27 @@ export function registerFromEnv(env: NodeJS.ProcessEnv = process.env): Register 
 	);
 }
 
+/**
+ * Directory holding local state files (trust registry, identity, local sync
+ * state) when RECANT_TRUST/RECANT_IDENTITY/RECANT_SYNC are not set explicitly.
+ * It follows the register file the user actually configured: the directory of
+ * an explicit RECANT_DB (sqlite) or RECANT_STORE (local). With neither set,
+ * the historical .recant/ directory is kept, so default setups are unchanged.
+ */
+export function stateDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+	const backend = env.RECANT_BACKEND?.trim().toLowerCase() || defaultBackend();
+	const fromDb = env.RECANT_DB?.trim() ? dirname(env.RECANT_DB.trim()) : undefined;
+	const fromStore = env.RECANT_STORE?.trim() ? dirname(env.RECANT_STORE.trim()) : undefined;
+	if (backend === 'local') return fromStore ?? fromDb ?? '.recant';
+	return fromDb ?? fromStore ?? '.recant';
+}
+
+export function identityPathFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+	return env.RECANT_IDENTITY ?? join(stateDirFromEnv(env), 'identity.json');
+}
+
 export function trustPathFromEnv(env: NodeJS.ProcessEnv = process.env): string {
-	return env.RECANT_TRUST ?? '.recant/trust.json';
+	return env.RECANT_TRUST ?? join(stateDirFromEnv(env), 'trust.json');
 }
 
 /**

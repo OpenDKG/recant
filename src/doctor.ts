@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { defaultBackend, jsonlStoreShadowError, trustPathFromEnv } from './config.js';
+import { defaultBackend, identityPathFromEnv, jsonlStoreShadowError, trustPathFromEnv } from './config.js';
 import { isValidIssuerId } from './notice.js';
 import { LocalRegister } from './register.js';
 import { SqliteRegister } from './sqlite.js';
@@ -28,7 +28,7 @@ export interface DoctorReport {
 }
 
 function identityPath(env: NodeJS.ProcessEnv): string {
-	return env.RECANT_IDENTITY ?? '.recant/identity.json';
+	return identityPathFromEnv(env);
 }
 
 async function identityCheck(env: NodeJS.ProcessEnv): Promise<DoctorCheck> {

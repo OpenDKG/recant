@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createNotice } from '../src/notice.js';
 import { LocalRegister } from '../src/register.js';
-import { createTrustRegistry } from '../src/trust.js';
+import { createTrustRegistry, TrustStore } from '../src/trust.js';
 import { createRecantModule, RECANT_WORKSPACE_MODULE } from '../src/workspace.js';
 
 const notice = createNotice({
@@ -42,6 +42,30 @@ test('the Workspace adapter is read-only and exposes only checkSources', async (
 		assert.equal(result.results[0]!.verdict, 'do-not-cite');
 		assert.equal(result.results[0]!.coverage.sources.includes('local'), true);
 	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('the Workspace adapter derives trust next to options.store', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-workspace-'));
+	const savedTrust = process.env.RECANT_TRUST;
+	delete process.env.RECANT_TRUST;
+	try {
+		const store = join(dir, 'custom', 'notices.jsonl');
+		await new TrustStore(join(dir, 'custom', 'trust.json')).add({
+			issuerId: 'issuer:workspace',
+			tier: 'tier-1',
+			scopes: ['global'],
+			name: 'Workspace Press',
+		});
+		const register = new LocalRegister(store);
+		await register.record(notice);
+		const module = createRecantModule({ store });
+		const result = await module.checkSources({ identifiers: ['10.5555/workspace.1'] });
+		assert.equal(result.results[0]!.verdict, 'do-not-cite');
+	} finally {
+		if (savedTrust === undefined) delete process.env.RECANT_TRUST;
+		else process.env.RECANT_TRUST = savedTrust;
 		await rm(dir, { recursive: true, force: true });
 	}
 });

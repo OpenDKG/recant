@@ -79,7 +79,7 @@ Then:
 
 ## Trust model
 
-The trust registry is a local file (`RECANT_TRUST`, default `.recant/trust.json`):
+The trust registry is a local file (`RECANT_TRUST`, default `trust.json` next to an explicitly configured `RECANT_STORE`/`RECANT_DB`, else `.recant/trust.json`):
 
 ```json
 {
@@ -144,7 +144,7 @@ SQLite is the default when `node:sqlite` is available; `RECANT_BACKEND=local` se
 
 ### Incremental sync
 
-`recant sync <source>` uses a per-source cursor from `SyncStore`: local files `RECANT_SYNC.json`, `.runs.jsonl` and `.quarantine.jsonl`, or SQLite `sync_cursors`, `ingest_runs` and `quarantine` tables. Each run records start/finish, cursor before/after, notice/alias/quarantine counts and an error when the importer fails.
+`recant sync <source>` uses a per-source cursor from `SyncStore`: local files at the `RECANT_SYNC` base path (`<base>.json`, `<base>.runs.jsonl`, `<base>.quarantine.jsonl`; derived next to an explicit store/db when unset), or SQLite `sync_cursors`, `ingest_runs` and `quarantine` tables. Each run records start/finish, cursor before/after, notice/alias/quarantine counts and an error when the importer fails.
 
 API cursors map to the source's own filter: PubMed `datetype=edat` with mindate/maxdate, Europe PMC `FIRST_PDATE`, Crossref `from-created-date`, OpenAlex `from_updated_date`. Retraction Watch is a file, so its cursor is `mtimeMs:size`; an unchanged file is skipped unless `--force`. `--limit` deliberately leaves the cursor unchanged so the next run continues; `--dry-run` writes no cursor, run or quarantine. The quarantine log stores only the record number and reason, never the source row.
 
