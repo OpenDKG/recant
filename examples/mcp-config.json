@@ -1,16 +1,15 @@
 {
   "mcpServers": {
     "recant": {
-      "command": "node",
-      "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
+      "command": "npx",
+      "args": ["-y", "@opendkg/recant", "mcp"],
       "env": {
-        "RECANT_BACKEND": "local",
-        "RECANT_STORE": "/path/to/recant/.recant/notices.jsonl"
+        "RECANT_DB": "/path/to/.recant/notices.sqlite"
       }
     },
     "recant-dkg": {
-      "command": "node",
-      "args": ["/path/to/recant/dist/src/cli.js", "mcp"],
+      "command": "npx",
+      "args": ["-y", "@opendkg/recant", "mcp"],
       "env": {
         "RECANT_BACKEND": "dkg",
         "DKG_URL": "http://127.0.0.1:9200",
