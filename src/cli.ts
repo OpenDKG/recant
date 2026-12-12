@@ -152,7 +152,7 @@ async function main(argv: string[]): Promise<number> {
 
 	if (command === 'mcp') {
 		serveStdio(registerFromEnv(), {
-			trust: await trustFromEnv(),
+			trust: () => trustFromEnv(),
 			sync: optionalSyncStoreFromEnv(),
 		});
 		return -1; // keep running

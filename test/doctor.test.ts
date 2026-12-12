@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -135,6 +136,26 @@ test('a missing identity is not a failure; an invalid backend and missing DKG co
 		const dkg = await runDoctor({ RECANT_BACKEND: 'dkg' });
 		assert.equal(dkg.ok, false);
 		assert.match(dkg.checks.find((c) => c.name === 'dkg config')!.detail, /DKG_CONTEXT_GRAPH/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('doctor does not create a missing SQLite database and handles blank RECANT_BACKEND', { skip: !sqliteAvailable }, async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'recant-doctor-'));
+	try {
+		const db = join(dir, 'not-created-yet', 'notices.sqlite');
+		const report = await runDoctor({
+			RECANT_BACKEND: '   ',
+			RECANT_DB: db,
+			RECANT_TRUST: join(dir, 'missing-trust.json'),
+			RECANT_ISSUER_ID: 'local:doctor',
+		});
+		assert.equal(report.ok, true);
+		assert.equal(report.backend, 'sqlite');
+		assert.equal(report.counts?.notices, 0);
+		assert.equal(existsSync(db), false);
+		assert.match(report.checks.find((c) => c.name === 'store')!.detail, /not created yet/);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

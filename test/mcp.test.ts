@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { handleMessage, PROTOCOL_VERSION } from '../src/mcp.js';
+import { handleMessage, PROTOCOL_VERSION, safeEvidenceUrl } from '../src/mcp.js';
 import { createNotice } from '../src/notice.js';
 import type { Register } from '../src/register.js';
-import { createTrustRegistry } from '../src/trust.js';
+import { createTrustRegistry, emptyTrustRegistry } from '../src/trust.js';
+
+const require = createRequire(import.meta.url);
+const PACKAGE_VERSION = (require('../../package.json') as { version: string }).version;
 
 const notice = createNotice({
 	subject: 'arXiv:2101.01234',
@@ -33,6 +37,7 @@ const call = (message: unknown) => handleMessage(register, message, { trust });
 test('initialize and tools/list', async () => {
 	const init: any = await call({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
 	assert.equal(init.result.protocolVersion, PROTOCOL_VERSION);
+	assert.equal(init.result.serverInfo.version, PACKAGE_VERSION);
 	const list: any = await call({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
 	assert.deepEqual(list.result.tools.map((t: any) => t.name), ['check_sources']);
 	assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
@@ -72,4 +77,40 @@ test('check_sources with no input is a tool error, and there is no write tool', 
 		params: { name: 'record_notice', arguments: {} },
 	});
 	assert.equal(write.error.code, -32602);
+});
+
+test('safeEvidenceUrl blocks local, link-local, metadata and IPv6 private hosts', () => {
+	assert.equal(safeEvidenceUrl('https://doi.org/10.5555/ok'), 'https://doi.org/10.5555/ok');
+	for (const blocked of [
+		'https://localhost/notice',
+		'https://127.0.0.1/notice',
+		'https://0.0.0.0/notice',
+		'https://169.254.169.254/latest/meta-data',
+		'https://[::1]/notice',
+		'https://[fe80::1]/notice',
+		'https://[fd12:3456::1]/notice',
+		'https://printer.local/notice',
+		'https://metadata.google.internal/notice',
+	]) {
+		assert.equal(safeEvidenceUrl(blocked), undefined, `expected ${blocked} to be rejected`);
+	}
+});
+
+test('MCP reloads trust dynamically when given a trust loader', async () => {
+	let current = emptyTrustRegistry();
+	const opts = { trust: async () => current };
+	const first: any = await handleMessage(
+		register,
+		{ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'check_sources', arguments: { identifiers: ['arXiv:2101.01234'] } } },
+		opts,
+	);
+	assert.equal(first.result.structuredContent.results[0].verdict, 'caution');
+
+	current = trust;
+	const second: any = await handleMessage(
+		register,
+		{ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'check_sources', arguments: { identifiers: ['arXiv:2101.01234'] } } },
+		opts,
+	);
+	assert.equal(second.result.structuredContent.results[0].verdict, 'do-not-cite');
 });
