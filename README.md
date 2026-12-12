@@ -1,6 +1,6 @@
 # Recant
 
-**A shared register of retractions, corrections, expressions of concern and fact-checks that AI agents check before they cite a source. Local SQLite by default, with optional JSONL and OriginTrail DKG V10 backends.**
+**A shared register of scholarly retractions, corrections and expressions of concern that AI agents check before they cite a source. Fact-check notices can be recorded by hand. Local SQLite by default, with optional JSONL and OriginTrail DKG V10 backends.**
 
 ```bash
 npm install -g @opendkg/recant
@@ -13,7 +13,7 @@ npx -y @opendkg/recant check 10.5555/orig.0001
 ```
 
 > [!NOTE]
-> **Status: v0.4.2 on npm (`@opendkg/recant`).** This is a community proposal for [OpenDKG](https://github.com/OpenDKG). The core library, CLI, 5 scholarly importers, incremental sync, signed snapshots, SQLite backend and read-only MCP server are covered by 145 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
+> **Status: beta, v0.4.2 on npm (`@opendkg/recant`), listed on [opendkg.org/apps](https://opendkg.org/apps/).** The core library, CLI, 5 scholarly importers, incremental sync, signed snapshots, SQLite backend and read-only MCP server are covered by 145 automated tests. The DKG backend has only been tested against a mock node, not a live DKG V10 node. See [Roadmap](docs/roadmap.md).
 >
 > **Upgrading from 0.2.x:** SQLite is the default when `node:sqlite` is available (Node 24+). An existing `.recant/notices.jsonl` is not silently shadowed: set `RECANT_BACKEND=local`, or copy it with `RECANT_BACKEND=sqlite recant import local .recant/notices.jsonl`.
 >
@@ -46,8 +46,8 @@ The register is only useful if many independent parties (publishers, fact-checke
 
 - **Cold start and scope.** Recant ships with 5 scholarly importers (Retraction Watch CSV, PubMed, Europe PMC, Crossref and OpenAlex). Scholarly retractions are covered today; news corrections and fact-checks still require manual or third-party ingestion. Check each upstream dataset's current terms before bulk republishing it.
 - **"No notices" does not mean "verified".** The register only knows about problems that someone has recorded. The verdict for an unknown source is `not-in-register`, never `ok`.
-- **DKG persistence.** The optional DKG backend currently shares notices to DKG **Shared Working Memory** (replicated across peers, limited lifetime) and has only been tested against a mock node. Publishing to on-chain **Verifiable Memory** is deferred to `v0.3+`.
-- **Who may write.** Any node in a DKG Context Graph can record a notice; the local trust registry decides what your installation treats as authoritative. For offline distribution, `recant snapshot` produces SHA-256 manifests with optional Ed25519 detached signatures.
+- **DKG persistence.** The optional DKG backend currently shares notices to DKG **Shared Working Memory** (replicated across peers, limited lifetime) and has only been tested against a mock node. Publishing to on-chain **Verifiable Memory** is the first item under "Next" in the [roadmap](docs/roadmap.md).
+- **Who may write.** Any node in a DKG Context Graph can record a notice; the local trust registry decides what your installation treats as authoritative. There is no shared key registry yet, so two installations with different trust files can give different verdicts on the same source. For offline distribution, `recant snapshot` produces SHA-256 manifests with optional Ed25519 detached signatures.
 
 ## How it fits with other OpenDKG work
 
