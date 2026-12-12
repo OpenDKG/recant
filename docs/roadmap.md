@@ -2,7 +2,7 @@
 
 Rough order. Each item should become a GitHub issue before work starts.
 
-## v0.1.1: trust and correctness (this release)
+## Shipped in 0.1.1: trust and correctness
 
 - [x] Issuer identity in the notice id; observations are separate from the event.
 - [x] Local trust registry with tiers and DOI-prefix / ISSN / global scopes.
@@ -11,7 +11,7 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [x] Streaming Retraction Watch import, URLS evidence fallback, and typed DOI–PMID aliases.
 - [x] Register and alias reload without restarting the MCP server.
 
-## v0.2 local data layer (night-shift branch)
+## Shipped in 0.2.0 to 0.4.2: local data layer
 
 - [x] Opt-in SQLite backend (`RECANT_BACKEND=sqlite`, `node:sqlite`, WAL) with its own format version.
 - [x] SQLite as the default where `node:sqlite` is available, JSONL fallback, batch writes and `recant import local` for existing JSONL stores.
@@ -27,7 +27,7 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [x] Further SQLite read-path optimization: warm p99 3.84 ms, cold first check 8.53 ms at 200k/100 identifiers.
 - [x] The real 500 retractions + 500 controls + 50 adversarial gold set, run locally; see [evaluation.md](evaluation.md).
 
-## v0.2: make it real on the DKG
+## Next: make it real on the DKG
 
 - [ ] Run against a live DKG V10 node and fix whatever the mock missed (response shapes, query view, share recovery jobs).
 - [ ] Publish sealed notices to **Verifiable Memory** so they are permanent and anchored on chain, and record the UAL on each notice. Until then the register is replicated but not immutable.
@@ -35,13 +35,13 @@ Rough order. Each item should become a GitHub issue before work starts.
 - [ ] Local cache in front of the DKG backend for fast repeated checks.
 - [ ] Alias links on the DKG backend (local JSONL and SQLite support them).
 
-## v0.3: trust
+## Later: trust across installations
 
 - [ ] Signed issuer attestations (DID / Verifiable Credentials), so a "publisher" notice can be checked against the publisher's key.
 - [ ] A curator allowlist per Context Graph, plus a separate low-weight community graph.
-- [ ] A dispute workflow that links a counter-notice to the notice it disputes. v0.1.1 surfaces `disputed`; it does not yet store the link.
+- [ ] A dispute workflow that links a counter-notice to the notice it disputes. Recant surfaces `disputed` today; it does not yet store the link.
 
-## v0.4: coverage beyond scholarly retractions
+## Later: coverage beyond scholarly retractions
 
 - [ ] A fact-check submission path with an explicit curator step. ClaimReview is not a reliable bulk feed: Google is phasing it out of Search and a late-2026 crawl found almost no sites publishing it.
 - [ ] News corrections: parse correction notes from publishers that mark them up.
